@@ -1,0 +1,69 @@
+/* The logo with the name, made as real objects in Blender. It is one em high. */
+
+.brand-name {
+  position: relative;
+  display: block;
+  width: fit-content;
+  height: 1em;
+  line-height: 0;
+}
+
+.brand-name img {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+
+[data-theme='dark'] .brand-name .on-light, [data-theme='light'] .brand-name .on-dark {
+  display: none;
+}
+
+/* The orange bars shine a little into the dark. */
+[data-theme='dark'] .brand-name img {
+  filter: drop-shadow(0 0 0.22em rgb(255 95 0 / 0.28));
+}
+
+[data-theme='light'] .brand-name img {
+  filter: drop-shadow(0 0.03em 0.03em rgb(60 40 20 / 0.18));
+}
+
+/* A light that passes over the letters, once in the beginning and for a pointer. */
+.brand-name::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.95) 50%, transparent 58%) no-repeat -30% 0 / 260% 100%;
+  content: '';
+  mask: var(--shape) 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+  animation: glint 1.5s cubic-bezier(0.4, 0, 0.3, 1) 0.9s backwards;
+}
+
+.brand-name:hover::after {
+  animation: glint-again 1.2s cubic-bezier(0.4, 0, 0.3, 1);
+}
+
+@keyframes glint {
+  from {
+    background-position: 130% 0;
+  }
+
+  to {
+    background-position: -30% 0;
+  }
+}
+
+@keyframes glint-again {
+  from {
+    background-position: 130% 0;
+  }
+
+  to {
+    background-position: -30% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-name::after {
+    content: none;
+  }
+}

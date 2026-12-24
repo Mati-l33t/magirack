@@ -1,0 +1,8 @@
+/release/
+/release-bin/
+/magirack
+__pycache__/
+*.pem
+*.db
+*.db-shm
+*.db-wal

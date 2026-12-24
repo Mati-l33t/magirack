@@ -1,0 +1,280 @@
+/* The timeline: a sheet of glass below the rack with one bar for each period */
+
+.timeline {
+  --gap: 16px;
+  position: fixed;
+  right: var(--gap);
+  bottom: max(var(--gap), env(safe-area-inset-bottom));
+  left: calc(var(--covered-left) + var(--gap) * 2);
+  z-index: 3;
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  animation: timeline-rise 0.45s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@keyframes timeline-rise {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+}
+
+/* Below the rack, next to the page of a device. */
+.timeline[data-beside='true'] {
+  right: auto;
+  left: var(--gap);
+  width: calc(40vw - var(--gap) * 2);
+}
+
+.timeline header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.timeline .play {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  background: radial-gradient(90% 80% at 50% 110%, rgb(255 95 0 / 0.6), rgb(255 95 0 / 0.14));
+  box-shadow: inset 0 0 0 1px rgb(255 130 60 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  place-items: center;
+  transition: filter 0.2s;
+}
+
+.timeline .play:hover {
+  filter: brightness(1.25);
+}
+
+.timeline-moment {
+  display: grid;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.timeline-moment strong {
+  overflow: hidden;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-moment small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-moment[data-failed='true'] small {
+  color: var(--critical);
+}
+
+.timeline .segments {
+  flex: none;
+  backdrop-filter: none;
+}
+
+.track {
+  position: relative;
+  height: 58px;
+  border-radius: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.track-bars {
+  position: absolute;
+  inset: 12px 0 0;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+}
+
+.track-bars i {
+  width: 2px;
+  height: 100%;
+  flex: none;
+  background: linear-gradient(var(--series) 15%, color-mix(in srgb, var(--series) 26%, transparent));
+  opacity: 0.38;
+  transform: scaleY(var(--level, 0.06));
+  transform-origin: bottom;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.track-bars i[data-passed='true'] {
+  opacity: 1;
+}
+
+.track-bars i[data-missing='true'] {
+  background: var(--bar-off);
+  opacity: 1;
+}
+
+.track-bars i[data-waiting='true'] {
+  animation: track-waiting 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes track-waiting {
+  from {
+    opacity: 0.35;
+  }
+}
+
+.track-marks {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+}
+
+.track-marks b {
+  position: absolute;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 2px;
+  background: var(--warning);
+}
+
+.track-marks b[data-level='failed'] {
+  background: var(--critical);
+}
+
+.track-cursor {
+  position: absolute;
+  top: 6px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--bar-picked);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.2);
+  pointer-events: none;
+}
+
+.track-cursor::before {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bar-picked);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.45);
+  content: '';
+  translate: -50% 0;
+}
+
+/* The way back from the past, in the top bar. */
+.freshness[data-past] {
+  padding: 7px 14px 7px 12px;
+  border-radius: 11px;
+  background: rgb(255 95 0 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 95 0 / 0.4);
+  white-space: nowrap;
+}
+
+.freshness[data-past]::before {
+  background: var(--accent);
+}
+
+.past-note {
+  flex: none;
+  margin: 2px var(--side) 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgb(255 95 0 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(255 95 0 / 0.26);
+  font-size: 14px;
+}
+
+/* Next to a page there is only room for the time. */
+@media (width < 1720px) {
+  .timeline[data-beside='true'] .segments {
+    display: none;
+  }
+}
+
+@media (width < 900px) {
+  .timeline {
+    bottom: calc(var(--covered-bottom) + var(--gap) * 2);
+    left: var(--gap);
+  }
+
+  /* The page of a device makes room below itself. */
+  .timeline[data-beside='true'] {
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: 8px;
+    width: auto;
+  }
+
+  :root:has(.timeline[data-beside='true']) .page {
+    bottom: calc(var(--timeline, 0px) + 16px);
+    height: calc(66dvh - var(--timeline, 0px) - 16px);
+    border-radius: 22px;
+  }
+}
+
+@media (width < 640px) {
+  .timeline {
+    --gap: 10px;
+    padding: 10px 12px 14px;
+  }
+
+  .timeline header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .timeline .segments {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .timeline .segments label, .timeline .segments span {
+    flex: 1;
+    text-align: center;
+  }
+
+  .timeline[data-beside='true'] .segments {
+    display: none;
+  }
+
+  .track {
+    height: 46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline, .track-bars i {
+    animation: none;
+    transition: none;
+  }
+}
+
+.recorded-since {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* The way back needs the room of the badge. */
+@media (width < 1240px) {
+  :root:has(.freshness[data-past]) .brand .badge {
+    display: none;
+  }
+}
+
+@media (width < 640px) {
+  .freshness[data-past] {
+    margin-right: 0;
+  }
+}

@@ -1,0 +1,229 @@
+/* Battery backup: where the power comes from, and when it was gone */
+
+.power-flow {
+  --flow: var(--good);
+  display: grid;
+  gap: 18px;
+  padding: 18px 20px;
+}
+
+.power-flow[data-state='battery'] {
+  --flow: var(--accent);
+}
+
+.power-flow[data-state='unknown'] {
+  --flow: var(--muted);
+}
+
+.power-flow > h3 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.power-flow > h3 small {
+  margin-left: 0.5em;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 450;
+  letter-spacing: 0;
+}
+
+.power-flow > p {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.flow-row {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(max-content, 1fr) minmax(24px, 1.4fr) auto minmax(24px, 1.4fr) minmax(max-content, 1fr);
+  gap: 0 14px;
+}
+
+.flow-end, .flow-battery {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+
+.flow-end svg, .flow-battery > span {
+  height: 58px;
+  margin-bottom: 9px;
+}
+
+.flow-end svg {
+  width: 34px;
+  color: var(--muted);
+}
+
+.flow-end strong, .flow-battery strong {
+  font-size: 19px;
+  font-weight: 580;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-end small, .flow-battery small {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.power-flow[data-state='battery'] .flow-end:first-child :is(svg, strong) {
+  color: var(--critical);
+}
+
+/* The battery with its fine bars, as on the display in the rack */
+.flow-battery > span {
+  position: relative;
+  width: 112px;
+  padding: 7px;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--flow) 55%, var(--line));
+}
+
+.flow-battery > span::after {
+  position: absolute;
+  top: 19px;
+  right: -7px;
+  width: 4px;
+  height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--flow) 55%, var(--line));
+  content: '';
+}
+
+.flow-battery > span i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--flow) 55%, transparent), var(--flow));
+  clip-path: inset(0 calc(100% - round(var(--level) * 100%, 4px)) 0 0 round 6px);
+  mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px);
+}
+
+.flow-line {
+  position: relative;
+  height: 2px;
+  margin-top: 28px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.flow-line[data-runs='true'] {
+  background: color-mix(in srgb, var(--flow) 32%, transparent);
+}
+
+.flow-line[data-runs='true']::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--flow), transparent);
+  animation: power-runs 2.4s linear infinite;
+  content: '';
+}
+
+@keyframes power-runs {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (width < 520px) {
+  .power-flow {
+    padding: 16px 14px;
+  }
+
+  .flow-row {
+    grid-template-columns: minmax(0, 1fr) minmax(12px, 0.35fr) auto minmax(12px, 0.35fr) minmax(0, 1fr);
+    gap: 0 8px;
+  }
+
+  .flow-battery > span {
+    width: 88px;
+  }
+}
+
+.power-cuts {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  list-style: none;
+}
+
+.power-cuts li {
+  --tone: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+}
+
+.power-cuts li[data-level='warning'] {
+  --tone: var(--warning);
+}
+
+.power-cuts li[data-level='failed'] {
+  --tone: var(--critical);
+}
+
+.power-cuts li > div {
+  display: grid;
+}
+
+.power-cuts strong {
+  font-size: 16px;
+  font-weight: 560;
+}
+
+.power-cuts small {
+  color: var(--tone);
+  font-size: 13.5px;
+}
+
+.power-cuts li > span {
+  flex: none;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ups-hint {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.trend-scale.trend-bottom {
+  top: auto;
+  bottom: 2px;
+}
+
+/* The UPS has no traffic, so it stands beside the way of the data. */
+.map-power {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+@media (width < 760px) {
+  .map-power {
+    position: static;
+    margin-bottom: 1.2em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-line[data-runs='true']::after {
+    animation: none;
+    opacity: 0;
+  }
+}

@@ -1,0 +1,557 @@
+/* Settings: a window of glass with the parts at its left side */
+
+.settings-page {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  background: var(--veil);
+  backdrop-filter: blur(16px);
+  animation: appear 0.25s ease-out;
+  place-items: center;
+}
+
+.settings-sheet {
+  --card: var(--tile);
+  position: relative;
+  display: grid;
+  width: min(1120px, 100vw - 48px);
+  height: min(800px, 100dvh - 48px);
+  background: var(--sheet), var(--page);
+  animation: open 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  grid-template-columns: clamp(228px, 25vw, 282px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.settings-sheet > nav {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  grid-row: 1 / -1;
+  padding: 26px 14px 20px;
+  border-right: 1px solid var(--line);
+  background: var(--aside);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+:root {
+  --aside: rgb(0 0 0 / 0.22);
+}
+
+:root[data-theme='light'] {
+  --aside: rgb(20 18 14 / 0.035);
+}
+
+.settings-sheet h2 {
+  padding: 0 12px;
+  font-size: 25px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.settings-sheet nav section {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-sheet nav h3 {
+  padding: 0 12px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-sheet nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px 7px 8px;
+  border-radius: 13px;
+  color: var(--muted);
+  font-weight: 550;
+  line-height: 1.25;
+  text-align: left;
+  transition: background 0.2s, color 0.2s;
+}
+
+.settings-sheet nav button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-sheet nav button:hover {
+  color: var(--text);
+}
+
+.settings-sheet nav button[aria-current='page'] {
+  background: var(--segment);
+  box-shadow: var(--tile-edge);
+  color: var(--text);
+}
+
+.settings-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--raised);
+  box-shadow: var(--tile-edge);
+  place-items: center;
+  transition: background 0.2s;
+}
+
+.settings-sheet nav button[aria-current='page'] .settings-icon {
+  background: radial-gradient(90% 80% at 50% 110%, rgb(255 95 0 / 0.6), rgb(255 95 0 / 0.14));
+  box-shadow: inset 0 0 0 1px rgb(255 130 60 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+
+/* How a connection is doing. */
+.settings-sheet nav small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 450;
+}
+
+.settings-sheet nav small::before {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--good);
+  content: '';
+}
+
+.settings-sheet nav small[data-level='failed']::before {
+  border-radius: 1px;
+  background: var(--critical);
+}
+
+.settings-sheet nav small[data-level='none']::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+.settings-sheet nav .dot {
+  margin-right: 4px;
+}
+
+.settings-sheet > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 20px 16px 32px;
+}
+
+.settings-sheet > header h3 {
+  font-size: 23px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.settings-sheet > header p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.settings-sheet > header .icon-button {
+  align-self: start;
+  flex: none;
+  margin-left: auto;
+}
+
+.page-icon:not([data-online])::after {
+  display: none;
+}
+
+.settings-body {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 12px 32px 44px;
+  mask: linear-gradient(transparent, #000 12px calc(100% - 26px), transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+@media not (pointer: coarse) {
+  .settings-body {
+    padding-right: 22px;
+  }
+}
+
+.settings-body > * {
+  animation: arrive 0.45s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+
+.settings-body > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.settings-body > :nth-child(n + 3) {
+  animation-delay: 100ms;
+}
+
+.settings-body h4, .report-setup h4 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.settings-body .lead {
+  max-width: 60ch;
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.settings-body > .segments {
+  justify-self: start;
+}
+
+.settings-body p code, .report-setup p code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--raised);
+  font-size: 0.92em;
+}
+
+.settings-body .segments {
+  backdrop-filter: none;
+}
+
+.settings-body .segments input:checked + span {
+  background: var(--segment);
+  box-shadow: var(--tile-edge);
+}
+
+.settings-body .card, .setting {
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--tile-edge);
+}
+
+.settings-body .card .card {
+  border-radius: 12px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.setting p {
+  max-width: 56ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.settings-body .connect-fields.card h4 {
+  grid-column: 1 / -1;
+}
+
+.settings-body > .more {
+  padding: 4px 20px;
+}
+
+/* A connected device: its state is a small lit sign. */
+.settings-body .connection > .status {
+  font-size: 18px;
+  letter-spacing: -0.015em;
+}
+
+.settings-body .connection > .facts {
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+
+/* Steps: numbers on a lit line. */
+.settings-body .steps, .report-setup .steps {
+  gap: 12px;
+  margin: 4px 0 0;
+}
+
+.steps > li {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px 20px 66px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--tile-edge);
+  counter-increment: step;
+}
+
+.steps > li::before {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: radial-gradient(90% 80% at 50% 110%, rgb(255 95 0 / 0.55), rgb(255 95 0 / 0.12));
+  box-shadow: inset 0 0 0 1px rgb(255 130 60 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  content: counter(step);
+  font-size: 14px;
+  font-weight: 650;
+  place-items: center;
+}
+
+.steps > li > .button {
+  justify-self: start;
+}
+
+/* Appearance */
+
+.theme-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.theme-choice label {
+  position: relative;
+  display: grid;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--tile-edge);
+  cursor: pointer;
+  transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .theme-choice label:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.theme-choice label:active {
+  opacity: 1;
+  transform: scale(0.97);
+}
+
+.theme-choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.theme-choice svg {
+  width: calc(100% - 12px);
+  margin: 6px 6px 0;
+  border-radius: 13px;
+}
+
+.theme-choice span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px 12px;
+  font-weight: 570;
+}
+
+.theme-choice span::before {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+  content: '';
+}
+
+.theme-choice label:has(input:checked) {
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 26px rgb(255 95 0 / 0.16);
+}
+
+.theme-choice input:checked ~ span::before {
+  box-shadow: inset 0 0 0 5px var(--accent);
+}
+
+.theme-choice label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.settings-body > .toggle {
+  padding-block: 16px;
+  font-weight: 570;
+}
+
+.sign-settings {
+  display: grid;
+  gap: 14px;
+}
+
+.sign-settings .toggle {
+  padding: 0;
+}
+
+.sign-settings .toggle span {
+  display: grid;
+}
+
+.sign-settings strong {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.sign-settings small, .sign-settings form p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.sign-settings form p.problem {
+  color: var(--critical);
+}
+
+.sign-settings form {
+  display: grid;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.sign-settings form label {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.sign-settings form label span {
+  color: var(--muted);
+}
+
+.sign-settings form div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 6px;
+}
+
+.settings-body .about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding-block: 24px;
+  background: radial-gradient(70% 130% at 12% 120%, rgb(255 95 0 / 0.22), transparent), var(--card);
+}
+
+.settings-body .about h4 {
+  margin: -4px 0 4px -2px;
+  font-size: 58px;
+}
+
+.about .button {
+  margin-left: auto;
+}
+
+/* Tablets held upright and phones: the parts are a row that can be moved sideways. */
+@media (width < 900px) {
+  .settings-sheet {
+    height: min(1000px, 100dvh - 48px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .settings-sheet > header {
+    grid-row: 1;
+    padding: 18px 14px 12px 20px;
+  }
+
+  .settings-sheet > nav {
+    display: flex;
+    gap: 6px;
+    grid-row: 2;
+    padding: 6px 16px 12px;
+    border: 0;
+    background: none;
+    overflow-x: auto;
+  }
+
+  .settings-sheet h2, .settings-sheet nav h3, .settings-sheet nav small {
+    display: none;
+  }
+
+  .settings-sheet nav section {
+    display: flex;
+    gap: 6px;
+  }
+
+  .settings-sheet nav button {
+    gap: 8px;
+    padding: 5px 14px 5px 5px;
+    background: var(--raised);
+    white-space: nowrap;
+  }
+
+  .settings-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .settings-body {
+    padding: 12px 16px 40px;
+  }
+}
+
+@media (width < 640px) {
+  .settings-sheet {
+    width: 100vw;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    border-radius: 0;
+  }
+
+  .setting {
+    align-items: stretch;
+  }
+
+  .setting:has(.toggle) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .sign-settings form label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .steps > li {
+    padding: 16px;
+  }
+
+  .steps > li > h4 {
+    padding: 4px 0 4px 44px;
+  }
+
+  .steps > li::before {
+    top: 14px;
+    left: 14px;
+  }
+
+  .theme-choice span {
+    padding-inline: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-sheet, .settings-body > * {
+    animation: none;
+  }
+}

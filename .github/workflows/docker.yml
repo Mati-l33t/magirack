@@ -1,0 +1,74 @@
+name: Docker
+
+# The image is built when a signed release is published. It holds the programs
+# of that release, after their signature and checksums were checked, and never
+# a fresh build. The tag "latest" moves only for the newest release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release to build, for example v1.2.3
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check the signed programs of the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ] || { echo "$TAG is not published"; exit 1; }
+          work=$(mktemp -d)
+          gh release download "$TAG" --dir "$work" --pattern 'checksums.txt*' --pattern 'magirack_*_linux_*'
+          # The public half of the release key. The private half never is on GitHub.
+          key=$(sed -n 's/^public_key="\(.*\)"$/\1/p' deploy/install.sh)
+          printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s\n-----END PUBLIC KEY-----\n' "$key" > "$work/key.pem"
+          openssl pkeyutl -verify -rawin -pubin -inkey "$work/key.pem" -sigfile "$work/checksums.txt.sig" -in "$work/checksums.txt"
+          for arch in amd64 arm64; do
+            name="magirack_${TAG#v}_linux_$arch"
+            (cd "$work" && grep -E "^[0-9a-f]{64} [ *]$name\$" checksums.txt | sha256sum --check --strict)
+            install -D -m 755 "$work/$name" "release-bin/linux-$arch/magirack"
+          done
+          [ "v$(release-bin/linux-amd64/magirack version)" = "$TAG" ]
+          latest=$(gh release view --json tagName --jq .tagName)
+          echo "latest=$([ "$latest" = "$TAG" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # "latest" is set only by the rule below, never added by itself.
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ steps.release.outputs.latest == 'true' }}
+            type=raw,value=latest,enable=${{ steps.release.outputs.latest == 'true' }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile.release
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

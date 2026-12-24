@@ -1,0 +1,184 @@
+/* Logs of the NAS and the firewall */
+
+.page-body:has(.log-view) {
+  container-type: size;
+}
+
+/* As high as the open part of the sheet, whatever is above it. */
+.log-view {
+  display: grid;
+  height: 100cqh;
+  min-height: 300px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.log-until svg {
+  width: 14px;
+  height: 14px;
+}
+
+.log-lines {
+  border-radius: 14px;
+  background: var(--card);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.log-lines > .button {
+  display: flex;
+  margin: 14px auto 4px;
+}
+
+.log-lines ol {
+  margin: 0;
+  padding: 10px 0 12px;
+  font: 13px/1.55 'Geist Mono Variable', monospace;
+  list-style: none;
+}
+
+.log-lines li {
+  --tone: transparent;
+  display: grid;
+  gap: 0 14px;
+  grid-template-columns: auto clamp(76px, 15cqw, 150px) minmax(0, 1fr);
+  padding: 2px 16px 2px 13px;
+  border-left: 3px solid var(--tone);
+}
+
+.log-lines li[data-level='warning'] {
+  --tone: var(--warning);
+}
+
+.log-lines li[data-level='failed'] {
+  --tone: var(--critical);
+}
+
+.log-lines li:is([data-level='warning'], [data-level='failed']) {
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+}
+
+.log-lines time {
+  color: var(--muted);
+}
+
+.log-lines strong {
+  overflow: hidden;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-lines span {
+  overflow-wrap: anywhere;
+}
+
+.log-lines .log-day, .log-lines .log-gap {
+  display: block;
+  padding: 12px 16px 4px;
+  color: var(--muted);
+  font-family: 'Inter Tight Variable', sans-serif;
+  font-size: 14px;
+  font-weight: 560;
+}
+
+.log-lines .log-gap {
+  margin: 10px 14px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  text-align: center;
+}
+
+.log-lines .log-gap[data-clean='false'] {
+  background: color-mix(in srgb, var(--critical) 14%, transparent);
+  color: var(--critical);
+}
+
+.stop .alert-open > svg:last-child {
+  transition: transform 0.25s;
+}
+
+.stop .alert-open[aria-expanded='true'] > svg:last-child {
+  transform: none;
+}
+
+.stop-body {
+  display: grid;
+  gap: 14px;
+  padding: 2px 18px 18px 58px;
+}
+
+.stop-body :is(h4, p) {
+  margin: 0;
+}
+
+.stop-body > p, .stop-body section p {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.stop-body h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15.5px;
+  font-weight: 580;
+}
+
+.stop-body h4 small {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 450;
+}
+
+.stop-body code {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.stop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.last-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.last-values dt {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.last-values dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 580;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 720px) {
+  .log-lines li {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: 5px;
+  }
+
+  .log-lines li > span {
+    grid-column: 1 / -1;
+  }
+
+  .stop-body {
+    padding-left: 18px;
+  }
+}

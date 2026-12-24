@@ -1,0 +1,281 @@
+/* Alerts and the most important values on a sheet of glass in front of the rack */
+
+.vitals {
+  --gap: 16px;
+  position: fixed;
+  bottom: max(var(--gap), env(safe-area-inset-bottom));
+  left: var(--gap);
+  z-index: 2;
+}
+
+.vital {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+
+.vital dt, .vital-note {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.vital-note {
+  grid-area: 1 / 2;
+  font-variant-numeric: tabular-nums;
+}
+
+.vital-note[data-past='true'] {
+  color: var(--text);
+}
+
+.vital dd:not(.vital-note, .vital-figure) {
+  grid-column: 1 / -1;
+  margin-top: 5px;
+  font-size: clamp(23px, 20cqi, 34px);
+  font-weight: 570;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.vital small {
+  margin-left: 0.06em;
+  color: var(--muted);
+  font-size: max(14px, 0.54em);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.vital-figure {
+  height: 26px;
+  grid-column: 1 / -1;
+  margin-top: 9px;
+}
+
+@container (width < 150px) {
+  .vital-note {
+    display: none;
+  }
+}
+
+/* The figures light up one after the other when the values appear. */
+.vital-figure {
+  animation: light-up 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--order) * 70ms + 150ms);
+}
+
+@keyframes light-up {
+  from {
+    clip-path: inset(-14px 100% -14px 0);
+  }
+
+  to {
+    clip-path: inset(-14px -14px -14px 0);
+  }
+}
+
+/* Alerts */
+
+.alerts {
+  position: relative;
+}
+
+.alerts > button {
+  --tone: var(--warning);
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 15%, transparent);
+  text-align: left;
+}
+
+.alerts > button {
+  width: 100%;
+  height: 100%;
+  transition: background 0.2s;
+}
+
+.alerts > button:hover {
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+
+.alerts > button[data-level='failed'] {
+  --tone: var(--critical);
+}
+
+.alerts > button[data-level='none'] {
+  --tone: var(--good);
+}
+
+.alerts svg {
+  flex: none;
+}
+
+.alerts > button > svg:first-child {
+  width: 26px;
+  height: 26px;
+  color: var(--tone);
+}
+
+.alerts > button > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  transform: rotate(-90deg);
+}
+
+.alerts > button > span {
+  display: grid;
+  min-width: 0;
+}
+
+.alerts strong {
+  font-size: 17px;
+  font-weight: 580;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.alerts small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (width >= 900px) {
+  .alerts small {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
+  .vitals {
+    --top: calc(var(--topbar) + env(safe-area-inset-top) + var(--gap));
+    top: var(--top);
+    bottom: auto;
+    display: flex;
+    width: 312px;
+    max-height: calc(100dvh - var(--top) - var(--gap));
+    flex-direction: column;
+    padding: 10px;
+  }
+
+  .vitals dl {
+    display: grid;
+    min-height: 0;
+    grid-auto-rows: minmax(0, 116px);
+    margin: 4px 14px 0;
+  }
+
+  .vitals .vital {
+    align-content: center;
+    align-items: end;
+    grid-template-columns: minmax(0, 1fr) var(--figure, 140px);
+  }
+
+  .vitals .vital + .vital {
+    border-top: 1px solid var(--line);
+  }
+
+  .vitals .vital-note {
+    text-align: right;
+  }
+
+  .vitals .vital dd:not(.vital-note, .vital-figure) {
+    font-size: 32px;
+    grid-column: 1;
+  }
+
+  .vitals .vital-figure {
+    margin-bottom: 5px;
+    grid-column: 2;
+  }
+}
+
+@media (900px <= width < 1240px) {
+  .vitals {
+    --figure: 92px;
+    width: 256px;
+  }
+
+  .vitals dl {
+    margin-inline: 10px;
+  }
+
+  .vitals .vital dd:not(.vital-note, .vital-figure) {
+    font-size: 30px;
+  }
+}
+
+/* Tablets held upright and phones: a sheet below the rack. */
+@media (width < 900px) {
+  .vitals {
+    right: var(--gap);
+    padding: 8px;
+  }
+
+  .alerts > button {
+    padding-block: 10px;
+  }
+
+  .alerts > button > span {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .alerts strong {
+    white-space: nowrap;
+  }
+
+  .vitals dl {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 12px 0 6px;
+  }
+
+  .vital {
+    padding: 0 12px;
+  }
+}
+
+@media (width < 640px) {
+  .vitals {
+    --gap: 10px;
+  }
+
+  .vitals dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+
+  .vital {
+    padding: 0 9px;
+  }
+
+  .vital dt {
+    font-size: 13px;
+  }
+
+  .vital-figure {
+    height: 22px;
+    margin-top: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vitals, .vital-figure {
+    animation: none;
+  }
+}

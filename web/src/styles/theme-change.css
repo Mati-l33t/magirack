@@ -1,0 +1,130 @@
+/* Day and night: the page in daylight behind a round window, the page at night below it, and a ring of light at the edge */
+
+:root[data-wave][data-theme='light'] {
+  view-transition-name: day;
+}
+
+:root[data-wave][data-theme='dark'] {
+  view-transition-name: night;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+/* The new page has its colors at once. Fading all of them below the ring would paint the page again for every picture. */
+:root[data-wave] :not(.theme-icon *) {
+  transition: none !important;
+}
+
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* The window. Its size and the glow are animated in themeChange.ts. */
+::view-transition-group(day) {
+  top: calc(var(--wave-y) - var(--wave-radius));
+  left: calc(var(--wave-x) - var(--wave-radius));
+  z-index: 1;
+  width: calc(2 * var(--wave-radius));
+  height: calc(2 * var(--wave-radius));
+  border-radius: 50%;
+  overflow: clip;
+}
+
+::view-transition-image-pair(day) {
+  inset: 0;
+}
+
+::view-transition-old(day), ::view-transition-new(day) {
+  top: calc(var(--wave-radius) - var(--wave-y));
+  left: calc(var(--wave-radius) - var(--wave-x));
+  width: auto;
+  height: auto;
+}
+
+.wave-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--glow-size);
+  height: var(--glow-size);
+  /* The edge of the window is at 1 / 1.3 = 77 %. */
+  background:
+    radial-gradient(
+      closest-side,
+      transparent 64%,
+      rgb(255 246 232 / 0.75) 71%,
+      #fff0dc 74.5%,
+      #ffb27a 77.5%,
+      #ff6a10 81%,
+      rgb(190 62 0 / 0.72) 87%,
+      rgb(110 32 0 / 0.3) 94%,
+      transparent
+    );
+  pointer-events: none;
+  view-transition-name: glow;
+}
+
+:root:not(:active-view-transition) .wave-glow {
+  display: none;
+}
+
+::view-transition-group(glow) {
+  top: calc(var(--wave-y) - var(--glow-size) / 2);
+  left: calc(var(--wave-x) - var(--glow-size) / 2);
+  z-index: 2;
+}
+
+/* The button: the sun pulls in its rays and turns into the moon, and back. */
+
+.theme-icon {
+  overflow: visible;
+}
+
+.theme-icon > * {
+  transform-origin: 12px 12px;
+  transition: opacity 0.35s, transform 0.75s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.theme-icon[data-shows='sun'] .theme-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+}
+
+.theme-icon[data-shows='moon'] .theme-sun {
+  opacity: 0;
+  transform: scale(1.9);
+}
+
+.theme-icon[data-shows='moon'] .theme-rays {
+  opacity: 0;
+  transform: rotate(80deg) scale(0.4);
+}
+
+.icon-button:hover .theme-icon[data-shows='sun'] .theme-rays {
+  transform: rotate(45deg);
+}
+
+.icon-button:hover .theme-icon[data-shows='moon'] .theme-moon {
+  transform: rotate(-14deg);
+}
+
+/* Pressed, while the rack gets ready. */
+.theme-icon[data-waiting='true'] {
+  color: var(--accent);
+  animation: theme-wait 1.6s linear infinite;
+}
+
+@keyframes theme-wait {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-icon > * {
+    transition: none;
+  }
+}

@@ -1,0 +1,10 @@
+*
+!cmd
+!internal
+!web
+!release-bin
+!go.mod
+!go.sum
+web/node_modules
+web/dist
+web/dist-demo

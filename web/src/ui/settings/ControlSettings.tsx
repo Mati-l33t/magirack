@@ -1,0 +1,191 @@
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { source } from '../../data/source'
+import type { Permission } from '../../data/source'
+import type { ControlInfo } from '../../data/types'
+import { openSettings } from '../../state/route'
+import { useRequest } from '../../state/useRequest'
+import { Command } from './Command'
+import { CodeForm, Step } from './Connection'
+
+interface Account {
+  user: string
+  token: string
+  role: string
+  privilege: string
+  comment: string
+}
+
+/** Creates an account in Proxmox that has a single privilege for the guests. */
+const proxmoxCommands = ({ user, token, role, privilege, comment }: Account) => `pveum role add ${role} --privs ${privilege} 2>/dev/null
+pveum user add ${user}@pve --comment "${comment}" 2>/dev/null
+pveum acl modify /vms --users ${user}@pve --roles ${role}
+pveum user token remove ${user}@pve ${token} 2>/dev/null
+TOKEN=$(pveum user token add ${user}@pve ${token} --privsep 1 --output-format json)
+pveum acl modify /vms --tokens '${user}@pve!${token}' --roles ${role}
+echo; echo "$TOKEN" | base64 -w0; echo; echo`
+
+const POWER_COMMANDS = proxmoxCommands({
+  user: 'magirack-control',
+  token: 'power',
+  role: 'MagiRackPower',
+  privilege: 'VM.PowerMgmt',
+  comment: 'MagiRack, start and stop',
+})
+
+const CONSOLE_COMMANDS = proxmoxCommands({
+  user: 'magirack-console',
+  token: 'console',
+  role: 'MagiRackConsole',
+  privilege: 'VM.Console',
+  comment: 'MagiRack, consoles',
+})
+
+interface GuideProps {
+  info: ControlInfo
+  busy: boolean
+  error: string | null
+  enable: (code: string) => void
+}
+
+function ProxmoxGuide({ commands, explanation, busy, error, enable }: GuideProps & { commands: string; explanation: string }) {
+  return (
+    <ol className="steps">
+      <Step title="Paste these commands in the Proxmox shell">
+        <Command>{commands}</Command>
+        <p>{explanation}</p>
+      </Step>
+      <Step title="Paste the code here">
+        <CodeForm busy={busy} error={error} onCode={enable} />
+      </Step>
+    </ol>
+  )
+}
+
+const PowerGuide = (props: GuideProps) => (
+  <ProxmoxGuide
+    {...props}
+    commands={POWER_COMMANDS}
+    explanation="They create a second user that can start, stop and restart your VMs and LXCs, and nothing else. The first one stays read only."
+  />
+)
+
+const ConsoleGuide = (props: GuideProps) => (
+  <ProxmoxGuide
+    {...props}
+    commands={CONSOLE_COMMANDS}
+    explanation="They create a user of its own that can open the consoles of your VMs and LXCs, and nothing else. This needs Proxmox VE 9.1 or newer."
+  />
+)
+
+function NasGuide({ info, busy, error, enable }: GuideProps) {
+  return (
+    <ol className="steps">
+      <Step title="Paste these commands in the shell of the NAS, as root">
+        <Command>{info.commands}</Command>
+        <p>
+          They install a second small program with an account of its own. It can start, stop and restart your containers and virtual
+          machines, and nothing else.
+        </p>
+      </Step>
+      <Step title='Press this when the shell says "Almost done"'>
+        <button type="button" className="button primary" disabled={busy} onClick={() => enable('')}>
+          {busy ? 'Checking' : 'Check and turn on'}
+        </button>
+        {error && (
+          <p className="problem" role="alert">
+            {error}
+          </p>
+        )}
+      </Step>
+    </ol>
+  )
+}
+
+interface PermissionText {
+  title: string
+  on: string
+  off: string
+  needsTwoFactor: string
+  guide: (props: GuideProps) => ReactNode
+}
+
+const PERMISSIONS: Record<Permission['of'], PermissionText> = {
+  guests: {
+    title: 'Start, stop and restart',
+    on: 'On. You find the buttons when you open one of your VMs and LXCs.',
+    off: 'Off. MagiRack can only look at your VMs and LXCs.',
+    needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to stop your VMs and LXCs.',
+    guide: PowerGuide,
+  },
+  consoles: {
+    title: 'Console',
+    on: 'On. You find the console when you open one of your VMs and LXCs.',
+    off: 'Off. It shows the terminal of an LXC and the screen of a VM, for example the Windows desktop.',
+    needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to get into your VMs and LXCs.',
+    guide: ConsoleGuide,
+  },
+  nas: {
+    title: 'Start, stop and restart',
+    on: 'On. You find the buttons when you open one of your containers and virtual machines.',
+    off: 'Off. MagiRack can only look at your containers and virtual machines.',
+    needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to stop your containers and virtual machines.',
+    guide: NasGuide,
+  },
+}
+
+/** Lets the owner allow MagiRack to do more than looking at a connected server. */
+export function ControlSettings({ permission }: { permission: Permission }) {
+  const [version, setVersion] = useState(0)
+  const { data: info } = useRequest(`control ${JSON.stringify(permission)} ${version}`, () => source.control(permission))
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!info) return null
+
+  const change = (action: Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    action
+      .then(
+        () => {
+          setOpen(false)
+          setVersion((count) => count + 1)
+        },
+        ({ message }: Error) => setError(message),
+      )
+      .finally(() => setBusy(false))
+  }
+  const { title, on, off, needsTwoFactor, guide: Guide } = PERMISSIONS[permission.of]
+  const paused = info.enabled ? 'Paused, because two-factor login is off.' : needsTwoFactor
+  const state = !info.twoFactor ? paused : info.enabled ? on : off
+
+  return (
+    <section className="control-settings">
+      <div className="setting">
+        <div>
+          <h4>{title}</h4>
+          <p>{state}</p>
+        </div>
+        {!info.twoFactor && (
+          <button type="button" className="button primary" onClick={() => openSettings('account')}>
+            Set up two-factor login
+          </button>
+        )}
+        {info.twoFactor && !info.enabled && (
+          <button type="button" className="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Cancel' : 'Turn on'}
+          </button>
+        )}
+        {info.enabled && (
+          <button type="button" className="button" disabled={busy} onClick={() => change(source.disableControl(permission))}>
+            Turn off
+          </button>
+        )}
+      </div>
+      {open && !info.enabled && info.twoFactor && (
+        <Guide info={info} busy={busy} error={error} enable={(code) => change(source.enableControl(permission, code))} />
+      )}
+    </section>
+  )
+}

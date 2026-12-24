@@ -1,0 +1,329 @@
+/* The list of alerts */
+
+.alert-settings {
+  margin-left: auto;
+}
+
+.alert-cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-card {
+  --tone: var(--warning);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 17%, transparent);
+}
+
+.alert-card[data-level='failed'] {
+  --tone: var(--critical);
+}
+
+.alert-card[data-level='none'] {
+  --tone: var(--good);
+}
+
+.alert-card[data-level='muted'] {
+  --tone: var(--muted);
+}
+
+.alert-open {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 14px 18px;
+  border-radius: inherit;
+  text-align: left;
+}
+
+.alert-open > svg {
+  flex: none;
+}
+
+.alert-open > svg:first-child {
+  width: 26px;
+  height: 26px;
+  color: var(--tone);
+}
+
+.alert-open > svg:last-child {
+  color: var(--muted);
+  transform: rotate(-90deg);
+}
+
+.alert-open > span {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.alert-open strong {
+  font-size: 16.5px;
+  font-weight: 580;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.alert-open small {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.alert-open .button {
+  flex: none;
+}
+
+.alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 14px 58px;
+}
+
+.alert-card > .problem {
+  padding: 0 16px 14px 58px;
+}
+
+.alert-strip {
+  display: grid;
+  align-items: end;
+  gap: 14px 28px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.alert-strip > div:first-child {
+  display: grid;
+}
+
+.alert-strip strong {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.alert-strip small {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.alert-strip > div:last-child {
+  display: grid;
+  height: 56px;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+}
+
+.alert-strip span {
+  display: grid;
+  align-items: end;
+  padding: 0 1.5px;
+}
+
+/* The notes of the last days would reach over the edge of the page. */
+.alert-strip span:nth-child(n + 16)::after, .alert-day .icon-button::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.alert-strip span:nth-child(-n + 6)::after {
+  left: 0;
+  transform: none;
+}
+
+.alert-strip i {
+  height: max(4px, var(--level) * 100%);
+  border-radius: 2px;
+  background: var(--bar-off);
+}
+
+.alert-strip i[data-level='warning'] {
+  background: var(--warning);
+}
+
+.alert-strip i[data-level='failed'] {
+  background: var(--critical);
+}
+
+.alert-day + .alert-day {
+  margin-top: 18px;
+}
+
+.alert-day + .button {
+  margin-top: 18px;
+}
+
+.alert-day h4 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.alert-day ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-day li {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.alert-day .status {
+  min-width: 0;
+  flex: 1;
+}
+
+.alert-day .status small {
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.alert-day li > small {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 640px) {
+  .alert-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .alert-actions, .alert-card > .problem {
+    padding-left: 16px;
+  }
+
+  .alert-day li {
+    gap: 8px;
+  }
+}
+
+/* Settings for messages */
+
+.settings-part {
+  padding-top: 14px;
+}
+
+.settings-hint {
+  margin-top: -6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.new-target {
+  display: grid;
+  gap: 14px;
+}
+
+.new-target > p:not([class]), .alert-target p:not(.status) {
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.new-target > .segments {
+  justify-self: start;
+}
+
+.alert-target {
+  display: grid;
+  align-items: center;
+  gap: 12px 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.alert-target > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.alert-target > .connection-actions {
+  grid-column: 1 / -1;
+}
+
+.alert-target .toggle {
+  gap: 12px;
+  font-size: 14px;
+}
+
+.alert-add {
+  justify-self: start;
+}
+
+.quiet-times {
+  justify-content: start;
+}
+
+/* The heading next to it says the same. */
+.setting:not(.quiet-times) > .select > span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.setting:has(.select-field button[aria-expanded='true']) {
+  position: relative;
+  z-index: 3;
+}
+
+.stepper {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.stepper button {
+  width: 38px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--segment);
+  box-shadow: var(--tile-edge);
+  font-size: 19px;
+  line-height: 1;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+}
+
+.stepper output {
+  min-width: 68px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 580;
+  text-align: center;
+}
+
+@media (width < 640px) {
+  .alert-target {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .new-target > .segments {
+    justify-self: stretch;
+    flex-wrap: wrap;
+    text-align: center;
+  }
+
+  .new-target > .segments label {
+    flex: 1 0 30%;
+  }
+}

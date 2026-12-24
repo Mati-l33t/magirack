@@ -1,0 +1,33 @@
+[Unit]
+Description=Install the newest MagiRack release
+Documentation=https://github.com/Mati-l33t/magirack
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/magirack update
+Environment=MAGIRACK_UPDATE_PROGRESS=/run/magirack-update/progress.json
+RuntimeDirectory=magirack-update
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=12min
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native

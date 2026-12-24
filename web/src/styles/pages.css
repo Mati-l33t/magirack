@@ -1,0 +1,835 @@
+/* Pages of the devices: a sheet of glass next to the rack */
+
+.page {
+  --side: 28px;
+  --card: var(--tile);
+  position: fixed;
+  top: calc(var(--topbar) + env(safe-area-inset-top) + 6px);
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  width: calc(60vw - 16px);
+  flex-direction: column;
+  background: var(--sheet);
+  backdrop-filter: blur(30px) saturate(1.5);
+  animation: enter 0.5s cubic-bezier(0.2, 0.9, 0.2, 1);
+  overflow: hidden;
+  transition: width 0.4s cubic-bezier(0.2, 0.9, 0.2, 1), height 0.4s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+/* Covers the rack. Very wide screens keep a margin, so that lines stay readable. */
+.page[data-fullscreen='true'] {
+  --side: max(28px, (100vw - 1680px) / 2);
+  width: calc(100vw - 32px);
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateX(60px) scale(0.985);
+  }
+}
+
+.page > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px calc(var(--side) - 8px) 14px calc(var(--side) - 10px);
+}
+
+.page > header .icon-button {
+  margin-right: -8px;
+}
+
+.page > header .resize {
+  margin: 0 0 0 auto;
+}
+
+/* The device as a lit button of the rack. */
+.page-icon {
+  position: relative;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 14px;
+  background: radial-gradient(90% 80% at 50% 110%, rgb(255 95 0 / 0.55), rgb(255 95 0 / 0.12));
+  box-shadow: inset 0 0 0 1px rgb(255 130 60 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: var(--text);
+  place-items: center;
+}
+
+.page-icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.page-icon::after {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border: 2.5px solid var(--nav-gap);
+  border-radius: 50%;
+  background: var(--critical);
+  content: '';
+}
+
+.page-icon[data-online='true']::after {
+  background: var(--good);
+}
+
+.page h2 {
+  font-size: 25px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.page > header p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.page > .servers {
+  align-self: start;
+  max-width: calc(100% - var(--side) * 2);
+  flex: none;
+  gap: 2px;
+  margin: 2px var(--side) 8px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--raised);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.servers::after {
+  bottom: 3px;
+  height: calc(100% - 6px);
+  border-radius: 10px;
+  background: var(--segment);
+  box-shadow: var(--tile-edge);
+}
+
+.servers button {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 6px 15px;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.servers button:is(:hover, [aria-current='true']) {
+  color: var(--text);
+}
+
+.servers .dot {
+  margin-left: 8px;
+  background: var(--critical);
+}
+
+.page-tabs {
+  flex: none;
+  gap: 26px;
+  margin: 0 var(--side);
+  box-shadow: inset 0 -1px var(--line);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.page-tabs button {
+  flex: none;
+  padding: 8px 0 13px;
+  color: var(--muted);
+  font-weight: 550;
+  transition: color 0.2s;
+}
+
+.page-tabs button:is(:hover, [aria-current='page']) {
+  color: var(--text);
+}
+
+.page-tabs small {
+  margin-left: 7px;
+  padding: 1px 7px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.page-problem {
+  margin: 0 var(--side) 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--critical) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--critical) 20%, transparent);
+}
+
+.page-body {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  /* Without this, rows that scroll sideways shrink on long pages. */
+  grid-auto-rows: max-content;
+  gap: 20px;
+  align-content: start;
+  padding: 20px var(--side) 36px;
+  mask: linear-gradient(transparent, #000 18px calc(100% - 26px), transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* The scroll bar stands in the margin. */
+@media not (pointer: coarse) {
+  .page-body {
+    padding-right: calc(var(--side) - 10px);
+    scrollbar-gutter: stable;
+  }
+}
+
+.page-body.empty, .page-body.permission {
+  padding-top: 32px;
+}
+
+/* The parts of a page arrive one after the other. */
+.page-body > * {
+  animation: arrive 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
+}
+
+.page-body > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.page-body > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.page-body > :nth-child(n + 4) {
+  animation-delay: 180ms;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* The log fills the sheet and scrolls by itself. */
+.page-body:has(> .log-page) {
+  grid-auto-rows: minmax(0, 1fr);
+  align-content: stretch;
+  mask: none;
+  overflow: hidden;
+}
+
+.page-body > .log-page {
+  height: 100%;
+  min-height: 0;
+}
+
+/* Cards on the sheet */
+
+:root {
+  --segment: rgb(255 255 255 / 0.12);
+}
+
+:root[data-theme='light'] {
+  --segment: #ffffff;
+}
+
+:is(.page, .guest-window) .card, .page .services li, .page .journal, .page .search, .page .select-field > button {
+  box-shadow: var(--tile-edge);
+}
+
+:is(.page, .guest-window) .card {
+  padding: 18px;
+  border-radius: 16px;
+}
+
+.page .columns, .page .halves {
+  gap: 12px;
+}
+
+.page .section-title h3 {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+
+:is(.page, .guest-window) .segments {
+  background: var(--raised);
+  backdrop-filter: none;
+}
+
+:is(.page, .guest-window) .segments input:checked + span {
+  background: var(--segment);
+  box-shadow: var(--tile-edge);
+}
+
+.page .bays li {
+  align-content: start;
+  padding: 15px 16px;
+}
+
+.page .bays [data-attention='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--warning);
+}
+
+.page .guest {
+  padding: 0;
+}
+
+.page .guest > button {
+  gap: 13px;
+  padding: 15px 16px 17px;
+  border-radius: 16px;
+}
+
+.page :is(.guest, .service-card) {
+  transition: background 0.2s, transform 0.25s cubic-bezier(0.2, 0.9, 0.2, 1), box-shadow 0.25s;
+}
+
+.page :is(.guest:has(> button:hover), .service-card:has(strong button:hover)) {
+  background: var(--tile-hover);
+  box-shadow: var(--tile-edge), 0 10px 24px rgb(0 0 0 / 0.16);
+  transform: translateY(-2px);
+}
+
+.page .guest > button:hover {
+  background: none;
+}
+
+.page .guest[data-running='false'] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* With two columns the third card takes the row that is left. */
+.page-body {
+  container-type: inline-size;
+}
+
+@container (452px <= width < 684px) {
+  .page .columns > :last-child:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The smallest phones. */
+@container (width < 380px) {
+  .wide-first .spare {
+    display: none;
+  }
+
+  .wide-first :is(th, td):not(:first-child) {
+    padding-left: 12px;
+  }
+
+  .bays:has(.service-card) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Facts in one row of a card, with a thin line between them. */
+.page-body > .facts {
+  display: grid;
+  gap: 14px 0;
+  padding: 14px 0;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--tile-edge);
+  grid-template-columns: repeat(auto-fit, minmax(118px, auto));
+  overflow: hidden;
+}
+
+.page-body > .facts > div {
+  padding: 0 18px;
+  border-left: 1px solid var(--line);
+  margin-left: -1px;
+}
+
+.page-body > .facts dd {
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+
+/* What needs a look, like the alerts next to the rack. */
+.page .attention {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+
+.page .attention li {
+  --tone: var(--warning);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 18%, transparent);
+}
+
+.page .attention li[data-level='failed'] {
+  --tone: var(--critical);
+}
+
+.page .attention button {
+  padding: 13px 12px 13px 16px;
+  border-radius: inherit;
+  font-weight: 550;
+}
+
+.page .attention button:hover {
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+}
+
+.page table {
+  padding: 6px 18px 8px;
+  border-collapse: separate;
+  border-radius: 16px;
+  border-spacing: 0;
+  background: var(--card);
+  box-shadow: var(--tile-edge);
+}
+
+.page :is(th, td) {
+  padding-block: 10px;
+}
+
+.page tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.page tbody th {
+  font-weight: 550;
+}
+
+.page tbody th small {
+  font-weight: 400;
+}
+
+/* Popup of a VM or container, from the same glass */
+
+.guest-window {
+  --card: var(--tile);
+  border: 0;
+  border-radius: 22px;
+  background: var(--sheet), var(--page);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px var(--line), 0 40px 90px rgb(0 0 0 / 0.4);
+}
+
+.tabs button:is([aria-selected='true'], [aria-current='page']) {
+  box-shadow: 0 9px 10px -9px var(--accent);
+}
+
+/* The question takes the place of the tabs. */
+.guest-window .confirm {
+  background: none;
+}
+
+.guest-window-body:has(> .confirm) > .tabs {
+  visibility: hidden;
+}
+
+/* Meters */
+
+.meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+
+.meter[data-level='warning'] {
+  --series: var(--warning);
+  --bar-new: var(--warning);
+  --bar-glow: none;
+}
+
+.meter[data-level='critical'] {
+  --series: var(--critical);
+  --bar-new: var(--critical);
+  --bar-glow: none;
+}
+
+.meter-label, .trend figcaption span {
+  color: var(--muted);
+}
+
+.meter-value {
+  font-weight: 570;
+}
+
+.flag {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.meter-track {
+  height: 15px;
+  grid-column: 1 / -1;
+}
+
+.meter-track .scale i {
+  height: 8px;
+}
+
+/* Charts */
+
+.trend {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto 1fr;
+}
+
+.trend figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.trend figcaption strong {
+  font-size: 27px;
+  font-weight: 590;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.trend figcaption small {
+  margin-left: 0.06em;
+  color: var(--muted);
+  font-size: 0.56em;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.trend-plot {
+  position: relative;
+  min-height: 84px;
+  border-top: 1px dashed var(--line);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.trend-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trend-empty {
+  display: grid;
+  color: var(--muted);
+  cursor: default;
+  font-size: 14px;
+  place-items: center;
+}
+
+.trend-line {
+  fill: none;
+  filter: var(--line-glow);
+  stroke-linejoin: round;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+:root {
+  --line-glow: drop-shadow(0 0 5px rgb(255 95 0 / 0.55));
+}
+
+:root[data-theme='light'] {
+  --line-glow: none;
+}
+
+.trend-old {
+  stop-color: var(--series);
+  stop-opacity: 0.35;
+}
+
+.trend-new {
+  stop-color: var(--series);
+}
+
+.trend-high {
+  stop-color: var(--series);
+  stop-opacity: 0.38;
+}
+
+.trend-low {
+  stop-color: var(--series);
+  stop-opacity: 0;
+}
+
+.trend-scale {
+  position: absolute;
+  top: -19px;
+  left: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trend-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  background: var(--bar-new);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--series) 26%, transparent), var(--bar-halo);
+}
+
+:root {
+  --bar-halo: 0 0 14px 2px rgb(255 95 0 / 0.8);
+}
+
+:root[data-theme='light'] {
+  --bar-halo: 0 0 0 0 transparent;
+}
+
+.trend-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: linear-gradient(transparent, var(--text));
+}
+
+.trend-tip {
+  position: absolute;
+  top: -36px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--menu);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.24);
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.trend-tip strong {
+  color: var(--text);
+}
+
+/* Switch: its front with sockets, and a plug in each that has a link */
+
+.faceplate {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.03) 40%, rgb(0 0 0 / 0.06)),
+    var(--card);
+}
+
+.port-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+}
+
+.port-block {
+  display: grid;
+  flex: 4 1 170px;
+  gap: 8px 5px;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+}
+
+.port-fiber {
+  align-content: end;
+  flex: 0 1 auto;
+  grid-auto-columns: minmax(0, 46px);
+  grid-template-rows: auto;
+}
+
+[data-link] {
+  --plug: var(--accent);
+}
+
+[data-link='fast'] {
+  --plug: color-mix(in srgb, var(--accent) 58%, var(--plug-pale));
+}
+
+[data-link='slow'] {
+  --plug: color-mix(in srgb, var(--accent) 24%, var(--plug-pale));
+}
+
+:root {
+  --plug-pale: #8a8078;
+  --hole: #050506;
+}
+
+:root[data-theme='light'] {
+  --plug-pale: #f5e6da;
+  --hole: #26272a;
+}
+
+.port {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 5px 2px 4px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  transition: background 0.15s;
+}
+
+.port:not([data-link='none']) {
+  color: var(--text);
+}
+
+.port > span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.port:hover {
+  background: var(--raised);
+}
+
+.port[aria-pressed='true'] {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.socket {
+  width: 100%;
+  max-width: 40px;
+  overflow: visible;
+}
+
+.socket-hole {
+  fill: var(--hole);
+  stroke: rgb(255 255 255 / 0.16);
+  stroke-linejoin: round;
+}
+
+.socket-pins {
+  fill: none;
+  stroke: #b98a4a;
+  stroke-width: 1;
+  opacity: 0.75;
+}
+
+.socket-plug {
+  fill: var(--plug);
+}
+
+.port[data-link='gigabit'] .socket-plug {
+  filter: var(--line-glow);
+}
+
+.port-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.port-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.port-legend i {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--plug);
+}
+
+.port-legend i[data-link='none'] {
+  background: var(--hole);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+/* Tablets held upright and phones: a sheet below the rack. It holds much text, so it is not see-through. */
+@media (width < 900px) {
+  .page {
+    --side: 18px;
+    top: auto;
+    right: 8px;
+    bottom: 0;
+    width: calc(100vw - 16px);
+    height: 66dvh;
+    background: var(--sheet), var(--page);
+    border-radius: 22px 22px 0 0;
+    animation-name: slide-up;
+    backdrop-filter: none;
+  }
+
+  .page[data-fullscreen='true'] {
+    --side: 18px;
+    width: calc(100vw - 16px);
+    height: calc(100dvh - var(--topbar) - env(safe-area-inset-top) - 6px);
+  }
+
+  .page > header {
+    gap: 12px;
+    padding-block: 14px 8px;
+  }
+
+  .page-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .page h2 {
+    font-size: 21px;
+  }
+
+  .page-body {
+    padding-bottom: calc(36px + env(safe-area-inset-bottom));
+  }
+
+  .port-block {
+    flex-basis: 100%;
+  }
+
+  .port-fiber {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (width < 640px) {
+  .guest-window:not([data-compact='true']) {
+    border-radius: 0;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(30%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page, .page-body > * {
+    animation: none;
+  }
+
+  .page, .page .guest, .page .service-card {
+    transition: none;
+  }
+}

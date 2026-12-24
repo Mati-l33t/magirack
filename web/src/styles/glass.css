@@ -1,0 +1,197 @@
+/* Sheets of glass in front of the rack, and the thin bars that show values on them */
+
+:root {
+  --glass: linear-gradient(180deg, rgb(36 36 40 / 0.66), rgb(14 14 16 / 0.76));
+  --glass-edge: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.07) 45%, rgb(255 255 255 / 0.04));
+  --glass-shadow: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
+  --bar-new: #ffd0ae;
+  --bar-glow: 0 0 9px 1px rgb(255 95 0 / 0.85);
+  --bar-off: rgb(255 255 255 / 0.15);
+  --bar-picked: #ffffff;
+  --marker-glow: 0 0 12px 1px rgb(255 95 0 / 0.75);
+  /* Sheets with much text let less of the room through. */
+  --sheet:
+    radial-gradient(70% 320px at 88% 0, rgb(255 95 0 / 0.11), transparent),
+    linear-gradient(180deg, rgb(27 27 31 / 0.88), rgb(12 12 14 / 0.93));
+  --tile: rgb(255 255 255 / 0.045);
+  --tile-hover: rgb(255 255 255 / 0.085);
+  --tile-edge: inset 0 1px 0 rgb(255 255 255 / 0.07), inset 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+
+:root[data-theme='light'] {
+  --glass: linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(250 247 242 / 0.8));
+  --glass-edge: linear-gradient(180deg, #ffffff, rgb(255 255 255 / 0.5) 60%, rgb(20 18 14 / 0.08));
+  --glass-shadow: 0 24px 60px rgb(60 48 30 / 0.2), 0 2px 6px rgb(60 48 30 / 0.1);
+  --bar-new: #c94600;
+  --bar-glow: none;
+  --bar-off: rgb(20 18 14 / 0.16);
+  --bar-picked: #161513;
+  --marker-glow: none;
+  --sheet:
+    radial-gradient(70% 320px at 88% 0, rgb(255 140 60 / 0.13), transparent),
+    linear-gradient(180deg, rgb(252 250 247 / 0.93), rgb(243 240 234 / 0.93));
+  --tile: rgb(255 255 255 / 0.82);
+  --tile-hover: #ffffff;
+  --tile-edge: 0 1px 2px rgb(60 48 30 / 0.07), inset 0 0 0 1px rgb(20 18 14 / 0.06);
+}
+
+.glass {
+  border-radius: 22px;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Light that catches the edge of the glass. */
+.glass::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--glass-edge);
+  content: '';
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* Figures: thin bars like the ones on the small displays of the rack */
+
+.course {
+  display: flex;
+  height: calc(100% + 12px);
+  gap: 2px;
+  justify-content: flex-end;
+  /* Room for the glow of the newest bar. */
+  margin: -12px -12px 0 0;
+  padding: 12px 12px 0 0;
+  /* Dots where a wide chart reaches further back than the values. */
+  background: repeating-linear-gradient(270deg, var(--bar-off) 0 2px, transparent 2px 4px) bottom / 100% 2px no-repeat content-box;
+  mask: linear-gradient(90deg, rgb(0 0 0 / 0.3), #000 80%);
+  overflow: hidden;
+}
+
+.course i {
+  width: 2px;
+  flex: none;
+  background: linear-gradient(var(--series) 15%, color-mix(in srgb, var(--series) 26%, transparent));
+  transform: scaleY(var(--level, 0.08));
+  transform-origin: bottom;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.course i[data-missing='true'] {
+  background: var(--bar-off);
+}
+
+.course i:last-child {
+  background: var(--bar-new);
+  box-shadow: var(--bar-glow);
+}
+
+.course i[data-picked='true'] {
+  background: var(--bar-picked);
+}
+
+.scale {
+  --bars: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px);
+  --end: round(down, var(--level) * 100%, 4px);
+  /* Without a limit the red range lies outside. */
+  --red: round(down, var(--limit, 2) * 100%, 4px);
+  position: relative;
+  height: 100%;
+}
+
+.scale i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 12px;
+  background: linear-gradient(90deg, var(--bar-off) var(--red), color-mix(in srgb, var(--critical) 62%, transparent) 0);
+  mask: var(--bars);
+}
+
+.scale span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: max(4px, var(--end));
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.scale span i {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--series) 50%, transparent), var(--series));
+}
+
+.scale b {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  width: 2px;
+  height: 100%;
+  background: var(--bar-new);
+  box-shadow: var(--bar-glow);
+}
+
+.scale[data-over='true'] b {
+  background: var(--critical);
+  box-shadow: none;
+}
+
+.seats {
+  display: grid;
+  height: 100%;
+  align-content: end;
+  gap: 3px;
+  grid-auto-rows: 12px;
+  grid-template-columns: repeat(var(--columns), 1fr);
+}
+
+.seats[data-rows='2'] {
+  grid-auto-rows: 9px;
+}
+
+.seats[data-rows='3'] {
+  grid-auto-rows: 6px;
+}
+
+.seats i {
+  border-radius: 1.5px;
+  background: var(--bar-off);
+}
+
+.seats i[data-lit='true'] {
+  background: var(--series);
+}
+
+/* A light below the current button. It slides to the next one. */
+
+.marked {
+  position: relative;
+  display: flex;
+}
+
+.marked::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--marker-width);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: var(--marker-glow);
+  content: '';
+  opacity: 0;
+  transform: translateX(var(--marker-left));
+  transition: transform 0.4s cubic-bezier(0.3, 1, 0.4, 1), width 0.4s cubic-bezier(0.3, 1, 0.4, 1);
+}
+
+.marked[data-marked='true']::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .course i, .scale span, .marked::after {
+    transition: none;
+  }
+}

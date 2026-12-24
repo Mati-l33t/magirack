@@ -1,0 +1,14 @@
+# The image of a release. The Docker workflow checks the signed programs and
+# puts them in release-bin/linux-<arch>/ first. To build from the source, use
+# the Dockerfile at the top of the repository.
+FROM --platform=$BUILDPLATFORM alpine AS files
+RUN mkdir /data
+
+FROM gcr.io/distroless/static-debian13:nonroot
+ARG TARGETARCH
+COPY release-bin/linux-${TARGETARCH}/magirack /usr/local/bin/magirack
+COPY --from=files --chown=nonroot:nonroot --chmod=700 /data /var/lib/magirack
+VOLUME /var/lib/magirack
+EXPOSE 8420
+HEALTHCHECK --interval=1m --timeout=10s --start-period=30s CMD ["/usr/local/bin/magirack", "health"]
+ENTRYPOINT ["/usr/local/bin/magirack"]

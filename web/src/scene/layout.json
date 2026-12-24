@@ -1,0 +1,47 @@
+{
+  "rackUnit": 0.4445,
+  "server": {
+    "width": 4.45, "height": 0.87, "depth": 6.9,
+    "fans": { "count": 6, "pitch": 0.7, "size": 0.66, "y": 1.7, "z": 0.42 },
+    "cpus": { "x": [-0.62, 0.62], "y": 2.95, "z": 0.1 },
+    "dimms": { "perCpu": 9, "firstX": 1.2, "pitch": 0.1, "y": 2.95, "z": 0.1 },
+    "drives": { "columns": 2, "rows": 4, "firstX": 1.03, "pitchX": 0.76, "firstZ": 0.135, "pitchZ": 0.2 },
+    "rear": { "network": [-2.0, 0.18], "power": [[1.96, 0.2325], [1.96, 0.6375]] }
+  },
+  "nas": {
+    "width": 4.45, "height": 0.87, "depth": 5.0,
+    "drives": { "columns": 4, "rows": 3, "firstX": -1.605, "pitchX": 1.07, "firstZ": 0.16, "pitchZ": 0.275 },
+    "rear": { "network": [-1.98, 0.2], "power": [[1.96, 0.2325], [1.96, 0.6375]] }
+  },
+  "firewall": {
+    "width": 4.45, "height": 0.43, "depth": 3.0,
+    "ports": { "count": 6, "firstX": -0.5, "pitch": 0.21, "z": 0.2 },
+    "rear": { "power": [[1.93, 0.22]] }
+  },
+  "switch": {
+    "width": 4.41, "height": 0.43, "depth": 3.1,
+    "ports": { "columns": 12, "block": 4, "firstX": -0.416, "pitchX": 0.134, "blockGap": 0.042, "z": [0.29, 0.15] },
+    "fiber": { "x": [1.44, 1.59], "z": 0.16 },
+    "lights": { "firstX": -1.28, "pitchX": 0.0625, "z": [0.31, 0.26, 0.2, 0.15], "status": [[-1.61, 0.2], [-1.61, 0.15]] },
+    "rear": { "power": [[1.93, 0.22]] }
+  },
+  "ups": {
+    "width": 4.45, "height": 0.87, "depth": 5.0,
+    "display": { "x": 0, "z": 0.475, "width": 1.06, "height": 0.42 },
+    "light": { "z": 0.155, "width": 1.0 },
+    "rear": { "power": [[1.93, 0.65]] }
+  },
+  "console": {
+    "width": 4.4, "height": 0.43, "depth": 3.1,
+    "tray": { "width": 4.26, "depth": 2.15, "in": 0.05, "out": 2.4 },
+    "keys": { "width": 4.02, "depth": 1.07, "pitch": 0.176, "back": 2.03, "z": 0.056 },
+    "hinge": { "y": 0.335, "z": 0.24 },
+    "lid": { "width": 4.12, "height": 2.66, "thickness": 0.12, "tiltIn": -0.06, "tiltOut": -0.2 },
+    "screen": { "width": 3.72, "height": 2.325, "y": 1.49 },
+    "light": [1.74, 0.17],
+    "rear": { "power": [[1.93, 0.22]] }
+  },
+  "strip": { "width": 0.28, "depth": 0.32, "outlets": [0.111, 0.333] },
+  "floorBox": { "size": [1.7, 1.1] },
+  "rack": { "innerWidth": 4.5, "postWidth": 0.42, "depth": 7.6 }
+}

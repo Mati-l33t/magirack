@@ -1,0 +1,1159 @@
+/* Overview of all devices: on the screen of the rack console, or on the whole display.
+   Its sizes are in em, so it fills a small tablet and a television alike. */
+
+.board {
+  position: fixed;
+  z-index: 5;
+  container: board / size;
+
+  --wait: 0s;
+  --pace: 0.03s;
+  background: var(--background);
+  color: var(--text);
+  line-height: 1.3;
+  animation: appear 0.35s ease-out;
+}
+
+.board[data-place='window'] {
+  inset: 0;
+}
+
+/* It opens out of the screen of the console, and goes back into it. */
+.board[data-place='window'][data-grows='true'] {
+  animation: grow 0.6s cubic-bezier(0.5, 0, 0.15, 1);
+}
+
+@keyframes grow {
+  from {
+    clip-path: var(--screen);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0 round 0);
+  }
+}
+
+/* The scene sets the transform. While the camera comes closer, the picture of the console fades into the empty page.
+   Then the page fills from the top. Only one thing moves at a time, and nothing jumps. */
+.board[data-place='console'] {
+  top: 0;
+  left: 0;
+  z-index: 3;
+  background: var(--page);
+  transform-origin: 0 0;
+  animation: appear 0.45s ease-in-out backwards;
+}
+
+/* The first time it waits until the picture below has faded. */
+.board[data-arriving='true'] {
+  --wait: 0.3s;
+  --pace: 0.09s;
+}
+
+/* The camera may have to come around the rack first. */
+.board[data-place='console']:not([data-seen]) {
+  visibility: hidden;
+}
+
+.board[data-place='console']:not([data-seen]), .board[data-place='console']:not([data-seen]) :is(.board-page > *, .board-card) {
+  animation-play-state: paused;
+}
+
+.board-page > *, .board-card {
+  animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--wait) + var(--turn, 0) * var(--pace)) backwards;
+}
+
+.board-summary {
+  --turn: 1;
+}
+
+/* The cards rise one by one, not all together. */
+.board-page > .board-cards {
+  animation: none;
+}
+
+.board-card {
+  --turn: 2;
+}
+
+.board-card:nth-child(2) {
+  --turn: 3;
+}
+
+.board-card:nth-child(3) {
+  --turn: 4;
+}
+
+.board-card:nth-child(4) {
+  --turn: 5;
+}
+
+.board-card:nth-child(n + 5) {
+  --turn: 6;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.1em);
+  }
+}
+
+.board[data-leaving='true'] {
+  animation: vanish 0.3s ease-in forwards;
+}
+
+.board[data-place='window'][data-grows='true'][data-leaving='true'] {
+  animation: shrink 0.5s cubic-bezier(0.6, 0, 0.3, 1) forwards;
+}
+
+/* First the page empties, then the picture of the console comes back. */
+.board[data-place='console'][data-leaving='true'] {
+  animation: vanish 0.4s ease-in-out 0.2s forwards;
+}
+
+.board[data-place='console'][data-leaving='true'] .board-page {
+  animation: vanish 0.25s ease-in forwards;
+}
+
+@keyframes vanish {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes shrink {
+  from {
+    clip-path: inset(0 0 0 0 round 0);
+  }
+
+  to {
+    clip-path: var(--screen);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board[data-place='window'], .board[data-place='console'], .board-page > *, .board-card {
+    animation: none;
+  }
+}
+
+.board[data-waiting='true'] {
+  visibility: hidden;
+}
+
+.board[data-idle='true'] {
+  cursor: none;
+}
+
+.board-page {
+  position: relative;
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 1em;
+  padding: 1.5em max(1.8em, env(safe-area-inset-right)) max(1.6em, env(safe-area-inset-bottom)) max(1.8em, env(safe-area-inset-left));
+  font-size: clamp(12.5px, min(1.2cqw, 1.95cqh), 46px);
+}
+
+.board-page > header {
+  display: flex;
+  align-items: center;
+  gap: 0.9em;
+}
+
+.board-page > header > svg {
+  width: 2.1em;
+  height: 2.1em;
+}
+
+.board nav {
+  display: flex;
+  gap: 0.2em;
+}
+
+.board nav button {
+  padding: 0.3em 0.55em;
+  border-radius: 0.45em;
+  color: var(--muted);
+  font-size: 1.45em;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.board nav button:hover, .board nav button[aria-current='page'] {
+  color: var(--text);
+}
+
+.board nav button[aria-current='page'] {
+  background: var(--raised);
+}
+
+.board-page > header time {
+  font-size: 1.9em;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.board-actions {
+  display: flex;
+  margin-left: auto;
+  transition: opacity 0.4s;
+}
+
+.board[data-idle='true'] .board-actions {
+  opacity: 0;
+}
+
+.board-actions .icon-button svg {
+  width: max(18px, 1.3em);
+  height: max(18px, 1.3em);
+}
+
+.board-actions [data-tip]::after {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.board-empty {
+  display: grid;
+  grid-row: 2 / -1;
+  place-self: center;
+  justify-items: center;
+  gap: 1em;
+  color: var(--muted);
+  font-size: 1.3em;
+}
+
+.board-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em 2em;
+  padding: 0.7em 1.2em;
+  border-radius: 0.8em;
+  background: var(--card);
+  font-weight: 560;
+}
+
+.board-summary button {
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.board-summary button:not(.status) {
+  color: var(--muted);
+}
+
+.board-summary button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.board .status::before {
+  width: 0.62em;
+  height: 0.62em;
+  margin-right: 0.55em;
+}
+
+.awake-hint {
+  position: fixed;
+  right: 0;
+  bottom: 1.6em;
+  left: 0;
+  z-index: 4;
+  width: fit-content;
+  max-width: min(90%, 44em);
+  margin: 0 auto;
+  padding: 0.8em 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 0.8em;
+  background: var(--menu);
+}
+
+/* Above the values of the rack. */
+.topbar + .awake-hint {
+  top: calc(var(--topbar) + 8px);
+  bottom: auto;
+}
+
+/* The rack on the whole display: only the values stay while nobody is there. */
+.topbar {
+  transition: opacity 0.4s;
+}
+
+.topbar[data-idle='true'] {
+  opacity: 0;
+}
+
+:root:has(.topbar[data-idle='true']) .stage {
+  cursor: none;
+}
+
+/* All servers */
+
+.board-cards {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 1em;
+}
+
+.board-card {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.8em;
+  padding: 1.1em 1.25em;
+  border-radius: 0.95em;
+  background: var(--card);
+  container: card / size;
+  cursor: pointer;
+}
+
+.board-card > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+
+.board-card[data-silent='true'] > :not(header) {
+  opacity: 0.4;
+}
+
+.board-card h3 {
+  overflow: hidden;
+  font-size: 1.45em;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-card h3 button {
+  padding: 0;
+  letter-spacing: inherit;
+}
+
+.board-card > header .status {
+  font-weight: 560;
+}
+
+.board-card > header p {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+.board-card .trend {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.board-card .trend figcaption {
+  margin-bottom: 1.5em;
+  font-size: 1em;
+}
+
+.board-card .trend figcaption strong {
+  font-size: 1.55em;
+}
+
+.board-card .trend-plot {
+  min-height: 0;
+}
+
+.board-card .trend-scale {
+  top: -1.5em;
+  font-size: 0.85em;
+}
+
+.board-card .trend-empty {
+  font-size: 1em;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr));
+  align-items: end;
+  gap: 0.8em 1.6em;
+}
+
+.board-row > .facts {
+  grid-column: span 1;
+}
+
+.board-row > .facts:only-child {
+  grid-column: 1 / -1;
+}
+
+.board .meter {
+  gap: 0.4em 0.8em;
+  font-size: 1em;
+}
+
+.board .meter-value {
+  font-size: 1.15em;
+  font-weight: 620;
+  line-height: 1.15;
+}
+
+.board .meter-track {
+  height: 0.45em;
+  border-radius: 0.23em;
+}
+
+.board .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em 2em;
+}
+
+.board .facts dt {
+  font-size: 1em;
+}
+
+.board .facts dd {
+  font-size: 1.15em;
+  font-weight: 620;
+}
+
+/* VMs, containers and disks */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.1em, 1fr));
+  gap: 0.35em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* With little room the tiles are only small squares. */
+.board-card[data-room='some'] .guests, .map:is([data-room='small-guests'], [data-room='little']) .guests {
+  grid-template-columns: repeat(auto-fill, minmax(1.9em, 1fr));
+}
+
+.board-card[data-room='some'] .guests .tile > span, .map:is([data-room='small-guests'], [data-room='little']) .guests .tile > span {
+  display: none;
+}
+
+.tile {
+  --tint: var(--good);
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1.85em;
+  padding: 0 0.6em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--tint) 24%, var(--card));
+  font-size: 1em;
+  font-weight: 550;
+  line-height: 1.85em;
+  text-align: left;
+}
+
+.tile[data-state='off'], .tile[data-state='unknown'] {
+  --tint: var(--muted);
+  background: var(--raised);
+  color: var(--muted);
+}
+
+.tile[data-state='warning'] {
+  --tint: var(--warning);
+}
+
+.tile[data-state='failed'] {
+  --tint: var(--critical);
+}
+
+.tile:is([data-state='warning'], [data-state='failed']) {
+  background: var(--tint);
+  color: #050505;
+  font-weight: 640;
+}
+
+:root[data-theme='light'] .board .tile:is([data-state='warning'], [data-state='failed']) {
+  color: #ffffff;
+}
+
+.tile > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How busy the guest is. */
+button.tile::before {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--load, 0) * 100%);
+  height: 0.2em;
+  border-radius: 0 0.1em 0.1em 0.4em;
+  background: var(--accent);
+  content: '';
+  transition: width 0.8s ease-out;
+}
+
+button.tile:hover {
+  box-shadow: 0 0 0 0.12em var(--text);
+}
+
+/* A hidden tooltip would still make the page wider. */
+.board [data-tip]:not(:hover, :focus-visible)::after {
+  display: none;
+}
+
+.tiles [data-side='left']::after {
+  left: 0;
+  transform: none;
+}
+
+.tiles [data-side='right']::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.board-card:hover {
+  z-index: 1;
+}
+
+/* Disks are gauges: the coloured part is the used space. */
+.tiles.disks {
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+
+.disk {
+  --tint: var(--good);
+  position: relative;
+  display: grid;
+  min-height: 1.85em;
+  align-content: center;
+  justify-items: center;
+  border-radius: 0.4em;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--tint) 38%, var(--card)) calc(var(--share) * 100%),
+    var(--raised) calc(var(--share) * 100%)
+  );
+  line-height: 1.3;
+}
+
+.disk[data-fill='warning'] {
+  --tint: var(--warning);
+}
+
+.disk[data-fill='failed'] {
+  --tint: var(--critical);
+}
+
+.disk strong {
+  font-size: 1.15em;
+  font-weight: 640;
+}
+
+.disk-name {
+  overflow: hidden;
+  max-width: calc(100% - 0.6em);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Something is wrong with the disk itself. */
+.disk[data-health='warning'] {
+  box-shadow: 0 0 0 0.15em var(--warning);
+}
+
+.disk[data-health='failed'] {
+  box-shadow: 0 0 0 0.15em var(--critical);
+}
+
+.disk-heat {
+  white-space: nowrap;
+}
+
+.disk:is([data-health='warning'], [data-health='failed']) .disk-heat::before {
+  content: '! ';
+}
+
+.file-systems {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+  gap: 0.7em 1.4em;
+}
+
+/* The number and the colour of the bar say the same. */
+.file-systems .flag {
+  display: none;
+}
+
+.file-systems .meter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cards */
+
+.board-card .trend {
+  min-height: 5.4em;
+}
+
+.board-card .board-row {
+  margin-top: auto;
+}
+
+.board-card[data-room='full'][data-device='server'] .trend {
+  min-height: 11em;
+}
+
+.board-card[data-room='some'][data-device='server'] .trend {
+  min-height: 7em;
+}
+
+.board-card[data-room='little'][data-device='firewall'] .facts > :nth-child(n + 3) {
+  display: none;
+}
+
+.board-card[data-room='little'] .guests {
+  display: none;
+}
+
+.board-card .disks {
+  min-height: 0;
+  max-height: calc(var(--rows) * 8.5em);
+  flex: 1 1 0;
+  grid-auto-rows: minmax(1.85em, 1fr);
+}
+
+.board-card:is([data-room='full'], [data-room='some']) .disks {
+  min-height: calc(var(--rows) * 5em);
+}
+
+.board-card:is([data-room='full'], [data-room='some'])[data-device='nas'] .trend {
+  min-height: 8em;
+}
+
+.board-card[data-room='some'] .containers {
+  display: none;
+}
+
+.board-card[data-room='little'][data-device='nas'] :is(.file-systems, .containers, .trend, .disk-name, .disk strong) {
+  display: none;
+}
+
+/* Many servers leave little width for each device. */
+@container card (width < 18em) {
+  .board-card .disks {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-height: none;
+    flex: none;
+    grid-auto-rows: 1.85em;
+  }
+
+  .board-card .board-ports .port > span {
+    display: none;
+  }
+
+  .board-card[data-room='little'][data-device='server'] .board-row > .facts,
+  .board-card[data-room='little'][data-device='nas'] .board-row > :last-child,
+  .board-card[data-room='little'][data-device='firewall'] .board-row:has(.facts) {
+    display: none;
+  }
+}
+
+@container branch (width < 18em) {
+  .map-branches .disks {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container branch (width < 13em) {
+  .map-branches .disks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Map */
+
+.map-nas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 40em;
+  gap: 0.9em;
+}
+
+.map-nas .disks {
+  grid-auto-rows: 8em;
+}
+
+.map:is([data-room='small-disks'], [data-room='little']) :is(.file-systems, .containers, .board-row, .disk-name, .disk strong) {
+  display: none;
+}
+
+.map[data-room='low-disks'] .disks {
+  grid-auto-rows: 4.4em;
+}
+
+.map[data-room='low-disks'] .board-row {
+  display: none;
+}
+
+.map:is([data-room='small-disks'], [data-room='little']) .disks {
+  max-width: 30em;
+  grid-auto-rows: 1.85em;
+}
+
+.board-ports {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 0;
+  grid-template-rows: repeat(2, minmax(0, 4.4em));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-content: center;
+  gap: 0.35em;
+}
+
+.board-ports .port {
+  align-content: center;
+  gap: 0.2em;
+  padding: 0;
+  font-size: 0.85em;
+}
+
+.board-ports .socket {
+  max-width: 3em;
+  min-height: 0;
+}
+
+.board-ports[data-numbered='false'] .port > span {
+  display: none;
+}
+
+/* Live map */
+
+.map {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto minmax(2.4em, 13em) auto;
+}
+
+.map-trunk {
+  display: grid;
+  justify-items: center;
+}
+
+.map-trunk > p {
+  display: grid;
+  justify-items: center;
+}
+
+.map-trunk strong {
+  font-size: 1.35em;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.map small {
+  color: var(--muted);
+  font-size: 1em;
+}
+
+.map-trunk > div {
+  display: grid;
+  justify-items: center;
+}
+
+.map-trunk .flow {
+  width: 2em;
+  height: clamp(1.4em, 4cqh, 4em);
+}
+
+.map-trunk > p + div .flow {
+  margin-top: 0.5em;
+}
+
+.map-node {
+  display: grid;
+  width: 17em;
+  max-width: 100%;
+  gap: 0.1em;
+  padding: 0.75em 1.1em;
+  border-radius: 0.85em;
+  background: var(--card);
+  box-shadow: inset 0 0 0 0.1em var(--edge-color, var(--line));
+  text-align: left;
+}
+
+.map-node[data-level='warning'] {
+  --edge-color: var(--warning);
+}
+
+.map-node[data-level='failed'] {
+  --edge-color: var(--critical);
+}
+
+.map-node:hover, .map-node[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 13%, var(--card));
+}
+
+.map-node[aria-pressed='true'] {
+  --edge-color: var(--accent);
+}
+
+.map-node > .status {
+  overflow: hidden;
+  font-size: 1.35em;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-traffic {
+  display: none;
+}
+
+/* Lines with moving traffic */
+
+.flow {
+  display: block;
+  overflow: visible;
+}
+
+.flow path {
+  fill: none;
+  stroke: var(--series);
+  stroke-linecap: round;
+  stroke-opacity: 0.22;
+  stroke-width: calc(var(--thickness) + 0.35em);
+  vector-effect: non-scaling-stroke;
+}
+
+.flow path:last-child {
+  stroke-dasharray: 1.6em 1.6em;
+  stroke-opacity: 1;
+  stroke-width: var(--thickness);
+  animation: flow var(--pace) linear infinite;
+}
+
+.flow {
+  --thickness: 0.12em;
+  --pace: 2.6s;
+}
+
+.flow[data-flow='2'] {
+  --thickness: 0.2em;
+  --pace: 1.9s;
+}
+
+.flow[data-flow='3'] {
+  --thickness: 0.34em;
+  --pace: 1.3s;
+}
+
+.flow[data-flow='4'] {
+  --thickness: 0.52em;
+  --pace: 0.8s;
+}
+
+/* Nothing is moving, or nothing measures it. */
+.flow[data-flow='0'] path:last-child {
+  display: none;
+}
+
+@keyframes flow {
+  from {
+    stroke-dashoffset: 3.2em;
+  }
+}
+
+.map-fan {
+  position: relative;
+  min-height: 0;
+}
+
+.map-fan .flow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.map-fan > span {
+  position: absolute;
+  top: 50%;
+  padding: 0.1em 0.6em;
+  border-radius: 0.5em;
+  background: var(--background);
+  font-weight: 550;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.map-branches {
+  display: grid;
+  grid-template-columns: repeat(var(--branches), minmax(0, 1fr));
+  gap: 1.6em;
+}
+
+.map-branches > section {
+  container: branch / inline-size;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: center;
+  gap: 0.9em;
+}
+
+.map-branches .tiles {
+  width: 100%;
+  max-width: 44em;
+}
+
+.map-gutter {
+  display: none;
+}
+
+.map-legend {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  gap: 0.45em;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+.map-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.map-legend .tile {
+  width: 1.4em;
+  height: 1.2em;
+  padding: 0;
+}
+
+.map-details {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  width: min(24em, 100%);
+  gap: 0.8em;
+  padding: 1em 1.2em 1.2em;
+  border: 1px solid var(--line);
+  border-radius: 0.95em;
+  background: var(--menu);
+  box-shadow: 0 1em 3em rgb(0 0 0 / 0.35);
+}
+
+.map-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.map-details h3 {
+  font-size: 1.35em;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.map-details .facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.map-details .attention button {
+  font-size: 1em;
+}
+
+.map-details .button {
+  height: auto;
+  justify-self: start;
+  padding: 0.6em 1.1em;
+  font-size: 1em;
+}
+
+/* Upright displays: the page scrolls, and the map becomes a tree. */
+
+@container board (aspect-ratio < 1.1) {
+  .board-page {
+    height: 100%;
+    grid-template-rows: auto auto 1fr;
+    padding: 1.1em 1.1em max(1.4em, env(safe-area-inset-bottom));
+    font-size: clamp(14px, 1.95cqw, 36px);
+    overflow-y: auto;
+  }
+
+  .board-cards {
+    display: flex;
+    min-height: auto;
+    flex-wrap: wrap;
+  }
+
+  /* The page is as long as its content, so the cards are too. */
+  .board-card {
+    flex: 1 1 min(100%, 22em);
+    container-type: inline-size;
+  }
+
+  .board-ports {
+    flex: none;
+    grid-template-rows: repeat(2, 4.4em);
+  }
+
+  /* The storage has the longest card. It would stretch the one of a small server next to it. */
+  .board-cards[data-several='true'] .board-card[data-device='nas'] {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .board-card .guests {
+    grid-template-columns: repeat(auto-fill, minmax(1.9em, 1fr));
+  }
+
+  .board-card .guests .tile > span {
+    display: none;
+  }
+
+  .map {
+    min-height: auto;
+    grid-template-rows: auto;
+    align-content: start;
+  }
+
+  .map-trunk, .map-trunk > div {
+    justify-items: start;
+  }
+
+  .map-trunk .flow {
+    height: 1.8em;
+    margin-left: 0.6em;
+  }
+
+  .map-trunk > p {
+    justify-items: start;
+  }
+
+  .map-node {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .map-trunk > div {
+    width: 100%;
+  }
+
+  .map-node > .status {
+    grid-column: 1 / -1;
+  }
+
+  .map-traffic {
+    display: block;
+  }
+
+  .map-fan {
+    display: none;
+  }
+
+  .map-branches {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .map-branches > section {
+    grid-template-columns: 3.2em minmax(0, 1fr);
+    justify-items: stretch;
+    padding-top: 1.2em;
+    column-gap: 0;
+  }
+
+  .map-gutter {
+    display: grid;
+    margin-top: -1.2em;
+    grid-row: 1 / span 2;
+    grid-template-rows: 3.4em 1fr;
+  }
+
+  .map-gutter .flow {
+    width: 100%;
+    height: 100%;
+  }
+
+  .map-gutter i {
+    position: relative;
+    grid-row: 1 / -1;
+    grid-column: 1;
+    justify-self: center;
+    width: 0.3em;
+    background: color-mix(in srgb, var(--series) 30%, transparent);
+  }
+
+  .map-gutter .flow {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .map-branches :is(.tiles, .map-nas) {
+    max-width: none;
+  }
+
+  .map-details {
+    position: sticky;
+    inset: auto 0 0;
+    width: 100%;
+    margin-top: 1em;
+  }
+
+  .map-legend {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45em 1.6em;
+    margin-top: 1.6em;
+  }
+}
+
+/* Phones */
+
+@container board (width < 520px) {
+  .board-page > header {
+    gap: 0.4em;
+  }
+
+  .board-page > header > :is(svg, time) {
+    display: none;
+  }
+
+  .board nav button {
+    font-size: 1.2em;
+  }
+
+  .board-row {
+    gap: 1.1em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board, .flow path:last-child {
+    animation: none;
+  }
+}

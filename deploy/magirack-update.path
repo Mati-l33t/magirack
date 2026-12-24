@@ -1,0 +1,9 @@
+[Unit]
+Description=Start a MagiRack update when the app asks for it
+Documentation=https://github.com/Mati-l33t/magirack
+
+[Path]
+PathModified=/var/lib/magirack/update-request
+
+[Install]
+WantedBy=multi-user.target

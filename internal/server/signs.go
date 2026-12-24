@@ -1,0 +1,48 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Mati-l33t/magirack/internal/monitor"
+	"github.com/Mati-l33t/magirack/internal/store"
+)
+
+const maxSignLength = 24
+
+var errSign = errors.New("names on the rack can have up to 24 characters")
+
+// saveSigns changes the names shown on the rack. Servers that are not mentioned keep theirs.
+func (s *Server) saveSigns(w http.ResponseWriter, r *http.Request) {
+	var signs store.Signs
+	if !s.readForm(w, r, &signs) {
+		return
+	}
+	var names []string
+	for _, name := range []*string{&signs.NAS, &signs.Firewall, &signs.Switch, &signs.UPS} {
+		*name = strings.TrimSpace(*name)
+		names = append(names, *name)
+	}
+	for id, name := range signs.Servers {
+		if _, _, err := s.Monitor.Host(id); errors.Is(err, monitor.ErrUnknownServer) {
+			s.result(w, nil, err)
+			return
+		}
+		signs.Servers[id] = strings.TrimSpace(name)
+		names = append(names, signs.Servers[id])
+	}
+	for _, name := range names {
+		if utf8.RuneCountInString(name) > maxSignLength || strings.ContainsFunc(name, unicode.IsControl) {
+			s.reply(w, http.StatusBadRequest, failure{errSign.Error()})
+			return
+		}
+	}
+	if err := s.Monitor.ChangeSigns(signs); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
