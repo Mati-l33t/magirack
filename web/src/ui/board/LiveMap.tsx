@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { EMPTY_HOST } from '../../data/empty'
+import type { DeviceId, DockerId } from '../../data/types'
 import { useApp } from '../../state/app'
-import type { DeviceId } from '../../state/app'
 import { findHost } from '../../state/hosts'
-import { isServer, serverOf } from '../../state/route'
+import { findNas } from '../../state/nas'
+import { dockerOf, isDocker, isServer, serverOf } from '../../state/route'
 import { useTelemetry } from '../../state/telemetry'
 import { AttentionList } from '../Attention'
 import { Facts } from '../Facts'
@@ -74,20 +75,40 @@ function Details({ device: { id, name, state, level, problems, facts }, onClose 
   )
 }
 
+/** What is on a server. */
+function Contents({ id }: { id: DeviceId }) {
+  const current = useTelemetry((state) => state.current)
+  if (isServer(id)) return <GuestTiles host={findHost(current, serverOf(id)) ?? EMPTY_HOST} />
+  const nas = id === 'nas' || isDocker(id) ? findNas(current, id) : null
+  if (!nas) return null
+  const { disks, fileSystems, containers, cpu, memoryUsed, memoryTotal } = nas
+  return (
+    <div className="map-nas">
+      {id === 'nas' && <DiskTiles disks={disks} />}
+      {id === 'nas' && <FileSystems systems={fileSystems} disks={disks} />}
+      <ContainerTiles server={id === 'nas' ? 0 : dockerOf(id as DockerId)} containers={containers} />
+      <div className="board-row">
+        {cpu !== null && <Meter label="Processor" value={percent(cpu)} ratio={cpu} />}
+        {memoryTotal > 0 && <Meter label="Memory" value={percent(memoryUsed / memoryTotal)} ratio={memoryUsed / memoryTotal} />}
+      </div>
+    </div>
+  )
+}
+
 /** How the devices are connected, and where the traffic is. */
 export function LiveMap({ devices }: { devices: BoardDevice[] }) {
   const current = useTelemetry((state) => state.current)
-  const { hosts, nas } = current
+  const { hosts, nas, dockers } = current
   const [opened, setOpened] = useState<DeviceId | null>(null)
   const map = useRoom<HTMLDivElement>(
-    hosts.reduce((total, { guests }) => total + guests.length, 0) + (nas ? nas.disks.length + nas.fileSystems.length + nas.containers.length : 0),
+    hosts.reduce((total, { guests }) => total + guests.length, 0) + dockers.reduce((total, { containers }) => total + containers.length, 0) + (nas ? nas.disks.length + nas.fileSystems.length + nas.containers.length : 0),
     ROOM,
   )
   const details = devices.find(({ id }) => id === opened)
   const toggle = (id: DeviceId) => setOpened(id === opened ? null : id)
 
   const trunk = (['firewall', 'switch'] as const).flatMap((id) => devices.find((device) => device.id === id) ?? [])
-  const branches = devices.filter(({ id }) => isServer(id) || id === 'nas')
+  const branches = devices.filter(({ id }) => isServer(id) || isDocker(id) || id === 'nas')
   const internet = trunk.find(({ id }) => id === 'firewall')
   const ups = devices.find(({ id }) => id === 'ups')
   const center = (index: number) => ((index + 0.5) / branches.length) * 100
@@ -143,21 +164,7 @@ export function LiveMap({ devices }: { devices: BoardDevice[] }) {
               {index < branches.length - 1 && <i />}
             </div>
             <Node device={device} selected={device.id === opened} onSelect={toggle} />
-            {isServer(device.id) ? (
-              <GuestTiles host={findHost(current, serverOf(device.id)) ?? EMPTY_HOST} />
-            ) : (
-              nas && (
-                <div className="map-nas">
-                  <DiskTiles disks={nas.disks} />
-                  <FileSystems systems={nas.fileSystems} disks={nas.disks} />
-                  <ContainerTiles containers={nas.containers} />
-                  <div className="board-row">
-                    {nas.cpu !== null && <Meter label="Processor" value={percent(nas.cpu)} ratio={nas.cpu} />}
-                    {nas.memoryTotal > 0 && <Meter label="Memory" value={percent(nas.memoryUsed / nas.memoryTotal)} ratio={nas.memoryUsed / nas.memoryTotal} />}
-                  </div>
-                </div>
-              )
-            )}
+            <Contents id={device.id} />
           </section>
         ))}
       </div>

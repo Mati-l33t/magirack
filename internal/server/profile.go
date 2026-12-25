@@ -51,7 +51,8 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// saveNASProfile changes the name, icon and links of a container or machine on the NAS.
+// saveNASProfile changes the name, icon and links of a container or machine on
+// the NAS or a Docker server.
 func (s *Server) saveNASProfile(w http.ResponseWriter, r *http.Request) {
 	var form struct {
 		store.NASItem
@@ -60,8 +61,8 @@ func (s *Server) saveNASProfile(w http.ResponseWriter, r *http.Request) {
 	if !s.readForm(w, r, &form) {
 		return
 	}
-	if !s.Monitor.NAS().Has(form.NASItem) {
-		s.reply(w, http.StatusNotFound, failure{"This is no longer on the NAS."})
+	if !s.Monitor.HasItem(form.NASItem) {
+		s.reply(w, http.StatusNotFound, failure{"This is no longer on the server."})
 		return
 	}
 	if !s.prepare(w, r, &form.Profile) {

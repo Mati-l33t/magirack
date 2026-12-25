@@ -32,7 +32,10 @@ func attention(sample Sample, states []hostState, rules Rules, raised map[string
 	for _, state := range states {
 		look(state.ID, state.ID, state.page(), func(f *finder) { hostAttention(state, shared, f) })
 	}
-	look(SourceNAS, "", "", func(f *finder) { nasAttention(sample.NAS, f) })
+	look(SourceNAS, "", pageNAS, func(f *finder) { nasAttention(sample.NAS, nasWords, f) })
+	for _, server := range sample.Dockers {
+		look(server.Source(), server.Source(), server.page(), func(f *finder) { nasAttention(&server.NAS, dockerWords, f) })
+	}
 	look(SourceFirewall, "", "", func(f *finder) { firewallAttention(sample.Firewall, f) })
 	look(SourceReports, "", "", func(f *finder) { detailsAttention(sample.Firewall, f) })
 	look(SourceSwitch, "", "", func(f *finder) { switchAttention(sample.Switch, f) })
@@ -159,6 +162,9 @@ func answering(sample Sample) map[string]bool {
 	}
 	if nas := sample.NAS; nas != nil {
 		devices[SourceNAS] = nas.Problem == nil && nas.Uptime > 0
+	}
+	for _, server := range sample.Dockers {
+		devices[server.Source()] = server.Problem == nil && server.Uptime > 0
 	}
 	if firewall := sample.Firewall; firewall != nil {
 		devices[SourceFirewall] = firewall.Problem == nil && firewall.Uptime > 0

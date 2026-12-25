@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useApp } from '../state/app'
-import { useServers } from '../state/hosts'
+import { useComputers } from '../state/computers'
 import { FLOOR_BOX, mainsRoute, powerCords, STRIP } from './cableRoutes'
 import layout from './layout.json'
 import { Lights } from './Lights'
@@ -22,7 +22,7 @@ const turned = ([x, y, z]: Position): Position => [-x, y, -z]
 function Rails() {
   const { rail } = usePart('rack')
   const { nas, ups } = useApp((state) => state.integrations)
-  const servers = useServers()
+  const servers = useComputers()
   const { heights } = useRackPlan()
   const places = useMemo(() => [...servers, ...(nas ? (['nas'] as const) : []), ...(ups ? (['ups'] as const) : [])].map((id): Position => [0, heights[id], 0]), [servers, nas, ups, heights])
   return <InstancedPart pieces={rail} positions={places} />
@@ -36,7 +36,7 @@ function Power() {
   const { mains } = usePart('plug')
   const { materials } = useSkin()
   const present = useApp((state) => state.integrations)
-  const servers = useServers()
+  const servers = useComputers()
   const plan = useRackPlan()
   const { units, height } = plan
 

@@ -15,7 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/Mati-l33t/magirack/internal/proxmox"
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 const consoleToken = "magirack-console@pve!console"
@@ -99,7 +99,7 @@ func newConsoleTest(t *testing.T) consoleTest {
 	app.setUp()
 	app.enableTwoFactor()
 	form := fmt.Sprintf(`{"address":%q,"tokenId":"magirack@pve!monitor","secret":"other","fingerprint":%q}`,
-		host.URL, proxmox.Fingerprint(host.Certificate()))
+		host.URL, certificate.Fingerprint(host.Certificate()))
 	app.expect(http.StatusNoContent, app.send("POST", "/api/proxmox", form))
 	website := httptest.NewServer(app.handler)
 	t.Cleanup(website.Close)

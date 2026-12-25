@@ -41,11 +41,13 @@ const signsSetting = "signs"
 type Signs struct {
 	// Servers holds the names of Proxmox servers by their ID, as in "1.pve".
 	// The number alone stands for the server that the connection leads to.
-	Servers  map[string]string `json:"servers"`
-	NAS      string            `json:"nas"`
-	Firewall string            `json:"firewall"`
-	Switch   string            `json:"switch"`
-	UPS      string            `json:"ups"`
+	Servers map[string]string `json:"servers"`
+	// Dockers holds the names of Docker servers by their number.
+	Dockers  map[int]string `json:"dockers"`
+	NAS      string         `json:"nas"`
+	Firewall string         `json:"firewall"`
+	Switch   string         `json:"switch"`
+	UPS      string         `json:"ups"`
 }
 
 func (s *Store) Signs() (Signs, error) {
@@ -84,7 +86,7 @@ func (s *Store) DeleteUnusedIcons(olderThan time.Duration) error {
 	_, err := s.db.Exec(`DELETE FROM icons WHERE created_at < ? AND id NOT IN (
 		SELECT app.value ->> 'icon' FROM (
 			SELECT profile FROM guest_profiles UNION ALL SELECT profile FROM nas_profiles
-		), json_each(profile, '$.apps') AS app
+		), json_each(profile, '$.apps') AS app WHERE app.value ->> 'icon' IS NOT NULL
 		UNION SELECT profile ->> 'icon' FROM nas_profiles WHERE profile ->> 'icon' IS NOT NULL
 	)`, time.Now().Add(-olderThan).Unix())
 	return err

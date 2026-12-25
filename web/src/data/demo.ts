@@ -1,6 +1,6 @@
 import { demoAttention, demoLimits } from './demoAlerts'
 import { demoDetails } from './demoFirewall'
-import { demoNas } from './demoNas'
+import { DEMO_DOCKER, demoDocker, demoNas } from './demoNas'
 import { demoUps } from './demoUps'
 import type { App, DeviceId, Disk, FirewallStatus, Guest, HostStatus, Profile, SeenDevice, SignChanges, SwitchPort, Telemetry, Update } from './types'
 import { wave } from './wave'
@@ -156,9 +156,9 @@ const profiles = new Map<string, Profile>([
 
 export const setDemoProfile = (key: string, profile: Profile) => void profiles.set(key, profile)
 
-let signs: SignChanges = { servers: {}, nas: '', firewall: '', switch: '', ups: '' }
+let signs: SignChanges = { servers: {}, dockers: {}, nas: '', firewall: '', switch: '', ups: '' }
 
-export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers } })
+export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers }, dockers: { ...signs.dockers, ...changed.dockers } })
 
 const powerChanges = new Map<string, { running: boolean; since: number }[]>()
 
@@ -347,6 +347,7 @@ export function sampleDemo(time: number): Telemetry {
     time,
     hosts: hosts.map((host, position) => demoHost(time, host, position)),
     nas: demoNas(time, nasDisks),
+    dockers: [demoDocker(time, signs.dockers[DEMO_DOCKER] ?? '')],
     firewall: demoFirewall(time),
     switch: {
       name: 'switch',

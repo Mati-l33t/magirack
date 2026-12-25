@@ -6,8 +6,8 @@ import type { NasItem, NeighbourId } from '../data/types'
 import { usualKeyboard } from '../data/keyboards'
 import type { KeyboardId } from '../data/keyboards'
 import { leaveDisplay } from './display'
-import { closePopup, completeAddress, followDisplay, isServer, openGuestRoute, openRoute, readRoute, rememberHome } from './route'
-import type { DeviceId, Route, ServerId, SettingsSection } from './route'
+import { closePopup, completeAddress, followDisplay, isDocker, isServer, openGuestRoute, openRoute, readRoute, rememberHome } from './route'
+import type { DeviceId, DockerId, Route, ServerId, SettingsSection } from './route'
 
 export type { DeviceId }
 export type Theme = 'dark' | 'light'
@@ -36,6 +36,7 @@ interface Preferences {
   integrations: Record<IntegrationId, boolean>
   /** Servers seen last, so that the rack has its size before the data arrives. */
   servers: ServerId[]
+  dockers: DockerId[]
 }
 
 interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'alerts'> {
@@ -45,6 +46,7 @@ interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'alerts'>
   selected: DeviceId | null
   /** Server that was opened last. */
   lastServer: ServerId | null
+  lastDocker: DockerId | null
   section: string
   guestKey: string | null
   nasItem: NasItem | null
@@ -64,10 +66,12 @@ interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'alerts'>
   closeGuest: () => void
   setIntegration: (id: IntegrationId, enabled: boolean) => void
   setServers: (servers: ServerId[]) => void
+  setDockers: (dockers: DockerId[]) => void
 }
 
 /** A server opens only to show where its heat is. */
-export const showsInside = ({ selected, heat }: Pick<AppState, 'selected' | 'heat'>) => selected !== null && isServer(selected) && heat
+export const showsInside = ({ selected, heat }: Pick<AppState, 'selected' | 'heat'>) =>
+  selected !== null && (isServer(selected) || isDocker(selected)) && heat
 
 /** Whether a page hides the whole rack. */
 export const coversRack = ({ selected, fullscreen }: Pick<AppState, 'selected' | 'fullscreen'>) => selected !== null && fullscreen
@@ -90,6 +94,7 @@ export const useApp = create<AppState>()(
       hovered: null,
       selected: readRoute().device,
       lastServer: null,
+      lastDocker: null,
       section: readRoute().section,
       guestKey: readRoute().guestKey,
       nasItem: readRoute().nasItem,
@@ -99,6 +104,7 @@ export const useApp = create<AppState>()(
       alerts: readRoute().alerts,
       integrations: INTEGRATIONS,
       servers: [],
+      dockers: [],
       setTheme: (theme) => set({ theme }),
       // The heat shows on the rack, so turning it on uncovers the rack.
       toggleHeat: () =>
@@ -116,10 +122,11 @@ export const useApp = create<AppState>()(
       closeGuest: closePopup,
       setIntegration: (id, enabled) => set(({ integrations }) => ({ integrations: { ...integrations, [id]: enabled } })),
       setServers: (servers) => set({ servers }),
+      setDockers: (dockers) => set({ dockers }),
     }),
     {
       name: isDemo ? 'magirack-demo' : 'magirack',
-      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers }): Preferences => ({
+      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers, dockers }): Preferences => ({
         theme,
         quality,
         range,
@@ -130,6 +137,7 @@ export const useApp = create<AppState>()(
         hiddenUpdate,
         integrations,
         servers,
+        dockers,
       }),
       merge: (stored, initial) => {
         const saved = stored as Partial<Preferences> | undefined
@@ -142,16 +150,17 @@ export const useApp = create<AppState>()(
 /** Keeps the selection in step with the address. The demo leaves pages whose integration is off. */
 export function followRoute() {
   const sync = () => {
-    const { integrations, servers, lastServer } = useApp.getState()
+    const { integrations, servers, lastServer, lastDocker } = useApp.getState()
     if (servers.length > 0 && completeAddress(servers[0])) return
     const route = readRoute()
     const { device, section, guestKey, nasItem, settings, board, wall, alerts } = route
     const server = device !== null && isServer(device) ? device : null
-    const available = !isDemo || device === null || server !== null || integrations[device as IntegrationId]
+    const docker = device !== null && isDocker(device) ? device : null
+    const available = !isDemo || device === null || server !== null || docker !== null || integrations[device as IntegrationId]
     if (!available) return openRoute(null)
     rememberHome(route)
     if (!wall && device === null && settings === null && !alerts) leaveDisplay()
-    useApp.setState({ selected: device, lastServer: server ?? lastServer, section, guestKey, nasItem, settings, board, wall, alerts })
+    useApp.setState({ selected: device, lastServer: server ?? lastServer, lastDocker: docker ?? lastDocker, section, guestKey, nasItem, settings, board, wall, alerts })
   }
   sync()
   window.addEventListener('hashchange', sync)

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { source } from '../data/source'
 import type { Guest, NasItem, PowerAction, Telemetry } from '../data/types'
 import { findGuest } from './hosts'
+import { findNas, nasOfNumber } from './nas'
 import { useTelemetry } from './telemetry'
 
 /** The live data follows a finished action after a moment. */
@@ -55,12 +56,13 @@ function shows(check: (telemetry: Telemetry) => boolean, seconds: number) {
 const endsRunning = (action: PowerAction) => action === 'start' || action === 'reboot'
 
 export const guestTarget = (key: string) => `guest ${key}`
-export const nasItemKey = ({ kind, name }: NasItem) => `${kind} ${name}`
+export const nasItemKey = ({ server, kind, name }: NasItem) => `${server} ${kind} ${name}`
 
-export const findNasItem = ({ nas }: Telemetry, { kind, name }: NasItem) =>
-  kind === 'container'
-    ? nas?.containers.find((container) => container.name === name)
-    : nas?.machines.find((machine) => machine.name === name && machine.kind === kind)
+export function findNasItem(telemetry: Telemetry, { server, kind, name }: NasItem) {
+  const nas = findNas(telemetry, nasOfNumber(server))
+  if (kind === 'container') return nas?.containers.find((container) => container.name === name)
+  return nas?.machines.find((machine) => machine.name === name && machine.kind === kind)
+}
 
 export function powerGuest({ key }: Guest, action: PowerAction) {
   const host = useTelemetry.getState().current.hosts.find(({ guests }) => guests.some((guest) => guest.key === key))

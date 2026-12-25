@@ -28,7 +28,7 @@ const INVENTED: Invented[] = [
   { key: 'disk', level: 'warning', title: 'Storage disk in bay 7 is running hot', page: '/storage', start: opened - 5.4 * HOUR },
   { key: 'cpu', host: FIRST, level: 'warning', title: 'CPU 1 is at 88 °C', page: `/server/${FIRST}`, start: opened - 9.2 * HOUR, length: 14 * MINUTE },
   { key: 'cpu', host: FIRST, level: 'warning', title: 'CPU 2 is at 86 °C', page: `/server/${FIRST}`, start: opened - 1.3 * DAY, length: 6 * MINUTE },
-  { key: 'nas', level: 'failed', title: 'OpenMediaVault does not respond', page: '/storage', start: opened - 2.6 * DAY, length: 9 * MINUTE },
+  { key: 'nas', level: 'failed', title: 'The NAS does not respond', page: '/storage', start: opened - 2.6 * DAY, length: 9 * MINUTE },
   { key: 'stopped', host: FIRST, level: 'warning', title: 'Not running: wiki', page: `/server/${FIRST}`, start: opened - 4.1 * DAY, length: 47 * MINUTE },
   { key: 'full', host: FIRST, level: 'warning', title: 'local-lvm is 87% full', page: `/server/${FIRST}/storage`, start: opened - 11.5 * DAY, length: 2.2 * DAY },
   { key: 'backup', host: FIRST, level: 'failed', title: 'Last backup failed: photos', page: `/server/${FIRST}/backups`, start: lastNight() - 16 * DAY, length: DAY },

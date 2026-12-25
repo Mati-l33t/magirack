@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Mati-l33t/magirack/internal/certificate"
 	"github.com/Mati-l33t/magirack/internal/monitor"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 	"github.com/Mati-l33t/magirack/internal/store"
@@ -102,7 +103,7 @@ func (s *Server) connect(w http.ResponseWriter, r *http.Request, id int) {
 	defer cancel()
 
 	if connection.Fingerprint == "" {
-		fingerprint, trusted, err := proxmox.Probe(ctx, connection.URL)
+		fingerprint, trusted, err := certificate.Probe(ctx, connection.URL)
 		if err != nil {
 			s.reply(w, http.StatusBadGateway, failure{explain(err)})
 			return
@@ -246,7 +247,7 @@ func explain(err error) string {
 		return "Proxmox does not accept this token. Check the token ID and the secret."
 	case errors.Is(err, proxmox.ErrForbidden):
 		return "The token works, but it may not read anything. Give the role PVEAuditor to both the user and the token."
-	case errors.Is(err, proxmox.ErrFingerprint):
+	case errors.Is(err, certificate.ErrChanged):
 		return "The certificate does not match. Run the commands again on the right server."
 	case errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
 		return "Nothing answers at this address. Check the address, the port and the firewall."

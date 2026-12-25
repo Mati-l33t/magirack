@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 func TestController(t *testing.T) {
@@ -36,7 +38,7 @@ func TestController(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reading := Connection{URL: server.URL, TokenID: "magirack@pve!monitor", Secret: "other", Fingerprint: Fingerprint(server.Certificate())}
+	reading := Connection{URL: server.URL, TokenID: "magirack@pve!monitor", Secret: "other", Fingerprint: certificate.Fingerprint(server.Certificate())}
 	controller, err := NewController(reading, token)
 	if err != nil {
 		t.Fatal(err)

@@ -1,9 +1,11 @@
-package omv
+package linuxnas
 
 import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Mati-l33t/magirack/internal/nas"
 )
 
 func TestController(t *testing.T) {
@@ -24,14 +26,14 @@ func TestController(t *testing.T) {
 	if err := controller.Test(t.Context()); err != nil {
 		t.Errorf("test: %v", err)
 	}
-	if err := controller.Do(t.Context(), Order{KindContainer, "web", "reboot"}); err != nil {
+	if err := controller.Do(t.Context(), nas.Order{Kind: nas.KindContainer, Name: "web", Action: "reboot"}); err != nil {
 		t.Errorf("restart: %v", err)
 	}
-	var refused RefusedError
-	if err := controller.Do(t.Context(), Order{KindVM, "locked", "start"}); !errors.As(err, &refused) || refused.Reason != "It is locked" {
+	var refused nas.RefusedError
+	if err := controller.Do(t.Context(), nas.Order{Kind: nas.KindVM, Name: "locked", Action: "start"}); !errors.As(err, &refused) || refused.Reason != "It is locked" {
 		t.Errorf("refused: %v", err)
 	}
-	for _, order := range []Order{{"service", "ssh", "stop"}, {KindVM, "", "stop"}, {KindVM, "a", "undefine"}, {Kind: kindCheck}} {
+	for _, order := range []nas.Order{{Kind: "service", Name: "ssh", Action: "stop"}, {Kind: nas.KindVM, Name: "", Action: "stop"}, {Kind: nas.KindVM, Name: "a", Action: "undefine"}, {Kind: kindCheck}} {
 		if err := controller.Do(t.Context(), order); !errors.As(err, &refused) {
 			t.Errorf("%+v: %v", order, err)
 		}

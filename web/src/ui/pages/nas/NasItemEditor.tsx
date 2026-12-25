@@ -16,7 +16,7 @@ export function NasItemEditor({ item, entry, onDone }: NasItemEditorProps) {
   return (
     <ProfileEditor
       usualName={entry.name}
-      keeper={isContainer(entry) ? 'Docker' : 'The NAS'}
+      keeper={isContainer(entry) ? 'Docker' : item.server === 0 ? 'The NAS' : 'The server'}
       profile={{ name: entry.title ?? '', icon: entry.ownIcon, apps: entry.apps ?? [] }}
       usualIcon={usualIconOf(entry)}
       fallback={fallbackOf(entry)}

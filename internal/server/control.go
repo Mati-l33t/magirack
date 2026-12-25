@@ -6,28 +6,33 @@ import (
 	"net/http"
 
 	"github.com/Mati-l33t/magirack/internal/control"
+	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/monitor"
-	"github.com/Mati-l33t/magirack/internal/omv"
+	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
+	"github.com/Mati-l33t/magirack/internal/truenas"
 )
 
 // LoadControl applies what the owner has turned on. It has to run once at the start.
 func (s *Server) LoadControl() error {
-	nas, err := s.savedNAS()
+	connected, err := s.savedNAS()
 	if err != nil {
 		return err
 	}
-	return s.Control.Load(nas)
+	return s.Control.Load(connected)
 }
 
-// savedNAS returns nil when no NAS is connected.
-func (s *Server) savedNAS() (*omv.Connection, error) {
-	var nas omv.Connection
-	found, err := s.Store.Setting(NASSetting, &nas)
-	if err != nil || !found {
-		return nil, err
+// savedNAS is empty when no NAS is connected.
+func (s *Server) savedNAS() (control.NAS, error) {
+	var api truenas.Connection
+	if found, err := s.Store.Setting(TrueNASSetting, &api); err != nil || found {
+		return control.NAS{TrueNAS: &api}, err
 	}
-	return &nas, nil
+	var program linuxnas.Connection
+	if found, err := s.Store.Setting(NASSetting, &program); err != nil || !found {
+		return control.NAS{}, err
+	}
+	return control.NAS{Program: &program}, nil
 }
 
 func (s *Server) guestControl(access control.GuestAccess) http.HandlerFunc {
@@ -66,13 +71,27 @@ func (s *Server) enableGuestControl(access control.GuestAccess) http.HandlerFunc
 	})
 }
 
+// enableNASControl needs a code only for TrueNAS.
 func (s *Server) enableNASControl(w http.ResponseWriter, r *http.Request) {
-	nas, err := s.savedNAS()
+	var form struct{ Code string }
+	if !s.readForm(w, r, &form) {
+		return
+	}
+	connected, err := s.savedNAS()
 	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	s.enableControl(w, r, func(ctx context.Context) error { return s.Control.EnableNAS(ctx, nas) })
+	if connected.TrueNAS == nil {
+		s.enableControl(w, r, func(ctx context.Context) error { return s.Control.EnableNAS(ctx, connected.Program) })
+		return
+	}
+	key, err := truenas.ParseKey(form.Code)
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, failure{err.Error()})
+		return
+	}
+	s.enableControl(w, r, func(ctx context.Context) error { return s.Control.EnableTrueNAS(ctx, *connected.TrueNAS, key) })
 }
 
 func (s *Server) enableControl(w http.ResponseWriter, r *http.Request, enable func(context.Context) error) {
@@ -125,12 +144,18 @@ func (s *Server) powerGuest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) powerNAS(w http.ResponseWriter, r *http.Request) {
-	var order omv.Order
+	s.powerItem(w, r, func(ctx context.Context, order nas.Order) error {
+		return s.Control.PowerNAS(ctx, order, s.clientAddress(r))
+	})
+}
+
+func (s *Server) powerItem(w http.ResponseWriter, r *http.Request, power func(context.Context, nas.Order) error) {
+	var order nas.Order
 	if !s.readForm(w, r, &order) {
 		return
 	}
 	// Leaving the page must not end the order halfway.
-	if err := s.Control.PowerNAS(context.WithoutCancel(r.Context()), order, s.clientAddress(r)); err != nil {
+	if err := power(context.WithoutCancel(r.Context()), order); err != nil {
 		s.refuseControl(w, err)
 		return
 	}
@@ -138,7 +163,7 @@ func (s *Server) powerNAS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) refuseControl(w http.ResponseWriter, err error) {
-	var refused omv.RefusedError
+	var refused nas.RefusedError
 	switch {
 	case errors.Is(err, control.ErrTwoFactor), errors.Is(err, control.ErrOff), errors.Is(err, control.ErrNoServer):
 		s.reply(w, http.StatusConflict, failure{err.Error()})
@@ -160,9 +185,9 @@ func explainControl(err error) string {
 		return "This token may not start and stop guests. Run the commands again and paste the new code."
 	case errors.Is(err, proxmox.ErrNoConsole):
 		return "This token may not open consoles. Run the commands again and paste the new code."
-	case errors.Is(err, omv.ErrUnauthorized), errors.Is(err, omv.ErrReport):
+	case errors.Is(err, nas.ErrUnauthorized), errors.Is(err, nas.ErrReport):
 		return "The server does not accept orders from MagiRack yet. Run the commands on it and try again."
-	case errors.Is(err, omv.ErrHostKey):
+	case errors.Is(err, nas.ErrIdentity):
 		return "Another server answers at this address."
 	default:
 		return "The server does not answer."

@@ -1,9 +1,10 @@
+import { useNas, useNasSystem } from '../../../state/nas'
 import { count, degrees, duration } from '../../format'
 import { ServiceList } from '../../ServiceList'
 import { SpecCard } from '../../SpecCard'
-import { useNas } from './useNas'
 
 export function NasSystem() {
+  const system = useNasSystem()
   const { model, processor, cores, temperature, uptime, version, kernel, updates, restart, services } = useNas()
   return (
     <>
@@ -21,7 +22,7 @@ export function NasSystem() {
         <SpecCard
           title="Software"
           items={[
-            ['OpenMediaVault', version],
+            [system, version],
             ['Kernel', kernel],
             ['Updates', updates === null ? null : updates === 0 ? 'Up to date' : `${count(updates)} available`],
             ['Restart', restart ? 'Needed to finish an update' : 'Not needed'],

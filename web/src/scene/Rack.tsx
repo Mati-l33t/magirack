@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Mesh, MeshBasicMaterial } from 'three'
 import { useApp } from '../state/app'
-import { useServers } from '../state/hosts'
+import { useComputers } from '../state/computers'
 import { lightsProgress } from '../state/themeChange'
 import { Back } from './Back'
 import { ConsoleDrawer } from './ConsoleDrawer'
@@ -85,7 +85,7 @@ export function Rack() {
   const frame = usePart('rack')
   const { blank } = usePart('blank')
   const { nas, firewall, switch: hasSwitch, ups } = useApp((state) => state.integrations)
-  const servers = useServers()
+  const servers = useComputers()
   const { units, height, heights, blanks } = useRackPlan()
   const blankPositions = useMemo(() => blanks.map((unit): Position => [0, unit * UNIT, 0]), [blanks])
 

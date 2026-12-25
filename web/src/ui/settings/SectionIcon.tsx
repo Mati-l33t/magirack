@@ -33,9 +33,9 @@ const SHAPES: Partial<Record<SettingsSection, ReactNode>> = {
 /** Icon of a part of the settings. Connections use the one of their device. */
 export function SectionIcon({ section }: { section: SettingsSection }) {
   if (section === 'proxmox') return <DeviceIcon device="server/" />
-  if (section === 'openmediavault') return <DeviceIcon device="nas" />
+  if (section === 'docker') return <DeviceIcon device="docker/0" />
   if (section === 'pfsense') return <DeviceIcon device="firewall" />
-  if (section === 'switch' || section === 'ups') return <DeviceIcon device={section} />
+  if (section === 'nas' || section === 'switch' || section === 'ups') return <DeviceIcon device={section} />
   return (
     <svg
       className="device-icon"

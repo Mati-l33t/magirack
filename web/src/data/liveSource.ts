@@ -101,7 +101,8 @@ async function powerGuest(host: string, guest: string, action: PowerAction) {
 }
 
 function controlPath(permission: Permission) {
-  if (permission.of === 'nas') return 'nas/control'
+  if (!('connection' in permission)) return 'nas/control'
+  if (permission.of === 'docker') return `dockers/${permission.connection}/control`
   return `proxmox/${permission.connection}/${permission.of === 'guests' ? 'control' : 'consoles'}`
 }
 
@@ -151,8 +152,10 @@ export const liveSource: Source = {
   disconnectServer: (connection) => send('DELETE', `proxmox/${connection}`),
   nas: () => get('nas'),
   nasLog: (query) => get(`nas/log?${logPart(query)}`),
+  nasAppLog: (app, query) => get(`nas/apps/${encodeURIComponent(app)}/log?${logPart(query)}`),
   nasStops: () => get('nas/stops'),
   connectNas: (code) => send('PUT', 'nas', { code }),
+  connectTrueNas: (form) => send('PUT', 'nas/truenas', form),
   disconnectNas: () => send('DELETE', 'nas'),
   snmp: (device) => get(device),
   ups: () => get('ups'),
@@ -167,7 +170,10 @@ export const liveSource: Source = {
   packetTotals: () => get('firewall/packets/totals'),
   firewallLog: (query, topic) => get(`firewall/log?topic=${topic}&${logPart(query)}`),
   powerGuest,
-  powerNasItem: (item, action) => send('POST', 'nas/power', { ...item, action }),
+  dockers: () => get('dockers'),
+  connectDocker: (code) => send('POST', 'dockers', { code }),
+  disconnectDocker: (id) => send('DELETE', `dockers/${id}`),
+  powerNasItem: ({ server, kind, name }, action) => send('POST', server === 0 ? 'nas/power' : `dockers/${server}/power`, { kind, name, action }),
   openConsole: (guest) => openSocket(`guests/${guest}/console`),
   control: (permission) => get(controlPath(permission)),
   enableControl: (permission, code) => send('PUT', controlPath(permission), { code }),

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Mati-l33t/magirack/internal/certificate"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 	"github.com/Mati-l33t/magirack/internal/store"
 )
@@ -72,7 +73,7 @@ func (l *lab) start(t *testing.T, listener net.Listener) (*httptest.Server, prox
 	server.StartTLS()
 	t.Cleanup(server.Close)
 	return server, proxmox.Connection{
-		URL: server.URL, TokenID: "magirack@pve!monitor", Secret: "secret", Fingerprint: proxmox.Fingerprint(server.Certificate()),
+		URL: server.URL, TokenID: "magirack@pve!monitor", Secret: "secret", Fingerprint: certificate.Fingerprint(server.Certificate()),
 	}
 }
 

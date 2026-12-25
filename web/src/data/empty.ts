@@ -5,6 +5,7 @@ export const EMPTY: Telemetry = {
   time: 0,
   hosts: [],
   nas: null,
+  dockers: [],
   firewall: null,
   switch: null,
   ups: null,

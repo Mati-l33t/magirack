@@ -78,10 +78,10 @@ const ConsoleGuide = (props: GuideProps) => (
   />
 )
 
-function NasGuide({ info, busy, error, enable }: GuideProps) {
+function ProgramGuide({ info, busy, error, enable, device }: GuideProps & { device: string }) {
   return (
     <ol className="steps">
-      <Step title="Paste these commands in the shell of the NAS, as root">
+      <Step title={`Paste these commands in the shell of the ${device}, as root`}>
         <Command>{info.commands}</Command>
         <p>
           They install a second small program with an account of its own. It can start, stop and restart your containers and virtual
@@ -101,6 +101,38 @@ function NasGuide({ info, busy, error, enable }: GuideProps) {
     </ol>
   )
 }
+
+const NasGuide = (props: GuideProps) => <ProgramGuide {...props} device="NAS" />
+
+const DockerGuide = (props: GuideProps) => <ProgramGuide {...props} device="Docker server" />
+
+/** Creates a user that may only work with apps, containers and virtual machines. */
+const TRUENAS_COMMANDS = `midclt call user.create '{"username": "magirack-control", "full_name": "MagiRack, start and stop", "group_create": true, "password_disabled": true, "smb": false}' >/dev/null 2>&1
+GROUP=$(midclt call group.query '[["group", "=", "magirack-control"]]' '{"get": true}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["gid"])')
+ROLES=$(midclt call privilege.roles | python3 -c 'import json, sys; known = [role["name"] for role in json.load(sys.stdin)]; print(json.dumps([name for name in ("APPS_WRITE", "VM_WRITE", "VIRT_INSTANCE_WRITE", "CONTAINER_WRITE") if name in known]))')
+midclt call privilege.create '{"name": "MagiRack control", "local_groups": ['$GROUP'], "ds_groups": [], "roles": '"$ROLES"', "web_shell": false}' >/dev/null 2>&1
+for ID in $(midclt call api_key.query '[["username", "=", "magirack-control"]]' | python3 -c 'import json, sys; [print(key["id"]) for key in json.load(sys.stdin)]'); do midclt call api_key.delete $ID >/dev/null; done
+KEY=$(midclt call api_key.create '{"name": "magirack-control", "username": "magirack-control"}')
+echo; echo "$KEY" | base64 -w0; echo; echo`
+
+const TrueNasControlGuide = ({ busy, error, enable }: GuideProps) => (
+  <ol className="steps">
+    <Step title="Paste these commands in the shell of TrueNAS">
+      <Command>{TRUENAS_COMMANDS}</Command>
+      <p>
+        They create a second user, <code>magirack-control</code>, with a key of its own. The first one stays read only. MagiRack only uses the
+        new key to start, stop and restart.
+      </p>
+      <p>
+        <strong>Good to know:</strong> TrueNAS has no permission for just that. In the wrong hands, this key could also change and delete your
+        apps, containers and virtual machines, or reach your files through a new app. Leave this off if you do not need the buttons.
+      </p>
+    </Step>
+    <Step title="Paste the code here">
+      <CodeForm busy={busy} error={error} onCode={enable} />
+    </Step>
+  </ol>
+)
 
 interface PermissionText {
   title: string
@@ -131,6 +163,21 @@ const PERMISSIONS: Record<Permission['of'], PermissionText> = {
     off: 'Off. MagiRack can only look at your containers and virtual machines.',
     needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to stop your containers and virtual machines.',
     guide: NasGuide,
+  },
+  docker: {
+    title: 'Start, stop and restart',
+    on: 'On. You find the buttons when you open one of your containers.',
+    off: 'Off. MagiRack can only look at your containers.',
+    needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to stop your containers.',
+    guide: DockerGuide,
+  },
+  truenas: {
+    title: 'Start, stop and restart',
+    on: 'On. You find the buttons when you open one of your apps, containers and virtual machines.',
+    off: 'Off. MagiRack can only look at your apps, containers and virtual machines.',
+    needsTwoFactor:
+      'Off. It needs two-factor login first, so that a stolen password is not enough to stop your apps, containers and virtual machines.',
+    guide: TrueNasControlGuide,
   },
 }
 

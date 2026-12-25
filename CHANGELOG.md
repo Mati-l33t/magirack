@@ -2,6 +2,16 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.2.0
+
+- **Debian and Ubuntu as a NAS:** disks, RAID, ZFS, file systems, Docker, virtual machines, services, updates and logs, with the same commands as for OpenMediaVault.
+- **TrueNAS as a beta:** pools, disks, apps with their updates and logs, containers, virtual machines and services over its API, from version 25.10. The log shows who changed what. Start, stop and restart are off until you turn them on. Please report what does not work with your server.
+- **Docker servers:** connect as many servers with Docker as you have, with or without Portainer. Each one has its own place in the rack, its own pages and alerts, and start, stop and restart if you turn it on. They need Debian or Ubuntu.
+- The rack and the pages show the name of the system on your NAS. In the settings, OpenMediaVault is now called NAS.
+- The commands that remove MagiRack from a server also work right after disconnecting it. Until now the account could stay behind.
+- Uploaded app icons that are no longer used are deleted.
+- OpenMediaVault keeps working without any change. The settings offer a newer program for it.
+
 ## 0.1.1
 
 - The logo in the notes of the Proxmox LXC has the right size and no background, also with older versions of Proxmox.

@@ -28,7 +28,6 @@ import (
 	"github.com/Mati-l33t/magirack/internal/logbook"
 	"github.com/Mati-l33t/magirack/internal/monitor"
 	"github.com/Mati-l33t/magirack/internal/nut"
-	"github.com/Mati-l33t/magirack/internal/omv"
 	"github.com/Mati-l33t/magirack/internal/registry"
 	"github.com/Mati-l33t/magirack/internal/sensors"
 	"github.com/Mati-l33t/magirack/internal/server"
@@ -295,7 +294,10 @@ func savedDevices(database *store.Store) (devices monitor.Devices, err error) {
 	if devices.Proxmox, err = database.ProxmoxServers(); err != nil {
 		return devices, err
 	}
-	if devices.NAS, err = savedNAS(database); err != nil {
+	if devices.NAS, err = server.SavedNAS(database); err != nil {
+		return devices, err
+	}
+	if devices.Dockers, err = server.SavedDockers(database); err != nil {
 		return devices, err
 	}
 	if devices.NASProfiles, err = database.NASProfiles(); err != nil {
@@ -332,20 +334,6 @@ func savedUPS(database *store.Store) (*nut.Connection, error) {
 		return nil, err
 	}
 	return &connection, nil
-}
-
-// savedNAS returns nil when no OpenMediaVault server has been connected yet.
-func savedNAS(database *store.Store) (*omv.Client, error) {
-	var connection omv.Connection
-	found, err := database.Setting(server.NASSetting, &connection)
-	if err != nil || !found {
-		return nil, err
-	}
-	var key string
-	if _, err := database.Setting(server.NASKeySetting, &key); err != nil {
-		return nil, err
-	}
-	return omv.New(connection, key)
 }
 
 // openAsOwner opens the database of the service. Files that root creates next to

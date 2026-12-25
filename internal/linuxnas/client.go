@@ -1,4 +1,4 @@
-package omv
+package linuxnas
 
 import (
 	"bufio"
@@ -13,20 +13,17 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/Mati-l33t/magirack/internal/bounds"
+	"github.com/Mati-l33t/magirack/internal/nas"
 )
+
+// Program is the version of the program that this app installs on the server.
+const Program = 5
 
 const (
 	dialTimeout = 10 * time.Second
 	// silence is how long a report may take. The first one waits for disks.
 	silence   = 30 * time.Second
 	maxReport = 8 << 20
-)
-
-var (
-	ErrHostKey      = errors.New("the server has another SSH key than before")
-	ErrUnauthorized = errors.New("the server does not accept the key of MagiRack")
-	ErrUnreachable  = errors.New("the server does not answer over SSH")
-	ErrReport       = errors.New("the report script does not work on the server")
 )
 
 // Client starts the report script and reads what it prints.
@@ -56,7 +53,7 @@ func newClient(connection Connection, key, user string) (*Client, error) {
 			HostKeyAlgorithms: []string{ssh.KeyAlgoED25519},
 			HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 				if string(key.Marshal()) != string(hostKey.Marshal()) {
-					return ErrHostKey
+					return nas.ErrIdentity
 				}
 				return nil
 			},
@@ -64,9 +61,14 @@ func newClient(connection Connection, key, user string) (*Client, error) {
 	}, nil
 }
 
+// System is empty, because the program works on several.
+func (c *Client) System() string {
+	return ""
+}
+
 // Watch passes on reports until the context ends or the connection breaks.
 // The address is the one that answered.
-func (c *Client) Watch(ctx context.Context, received func(address string, report Report)) error {
+func (c *Client) Watch(ctx context.Context, received func(address string, report nas.Report)) error {
 	wire, client, err := c.dial(ctx)
 	if err != nil {
 		return err
@@ -76,7 +78,7 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 
 	session, err := client.NewSession()
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrReport, err)
+		return fmt.Errorf("%w: %w", nas.ErrReport, err)
 	}
 	output, err := session.StdoutPipe()
 	if err != nil {
@@ -84,7 +86,7 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 	}
 	// The server ignores this name, because the key belongs to one command.
 	if err := session.Start("report"); err != nil {
-		return fmt.Errorf("%w: %w", ErrReport, err)
+		return fmt.Errorf("%w: %w", nas.ErrReport, err)
 	}
 	address, _, err := net.SplitHostPort(wire.RemoteAddr().String())
 	if err != nil {
@@ -99,14 +101,19 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 		if !lines.Scan() {
 			break
 		}
-		var report Report
+		var report nas.Report
 		if err := json.Unmarshal(lines.Bytes(), &report); err != nil && !oddValue(err) {
-			return fmt.Errorf("%w: %w", ErrReport, err)
+			return fmt.Errorf("%w: %w", nas.ErrReport, err)
 		}
 		bounds.Clamp(&report)
+		report.Outdated = report.Program < Program
+		if report.System == "" {
+			// The first programs only knew this system.
+			report.System = nas.OpenMediaVault
+		}
 		received(address, report)
 	}
-	return firstError(ctx.Err(), fmt.Errorf("%w: %w", ErrReport, firstError(lines.Err(), errors.New("it stopped"))))
+	return firstError(ctx.Err(), fmt.Errorf("%w: %w", nas.ErrReport, firstError(lines.Err(), errors.New("it stopped"))))
 }
 
 // oddValue tells whether only a part of the report could not be read. The rest
@@ -145,14 +152,14 @@ func (c *Client) dial(ctx context.Context) (net.Conn, *ssh.Client, error) {
 			}
 		}()
 	}
-	failure := ErrUnreachable
+	failure := nas.ErrUnreachable
 	for range c.connection.Addresses {
 		select {
 		case result := <-attempts:
 			if result.err == nil {
 				return result.wire, result.client, nil
 			}
-			if !errors.Is(result.err, ErrUnreachable) {
+			if !errors.Is(result.err, nas.ErrUnreachable) {
 				failure = result.err
 			}
 		case <-ctx.Done():
@@ -165,7 +172,7 @@ func (c *Client) dial(ctx context.Context) (net.Conn, *ssh.Client, error) {
 func (c *Client) open(ctx context.Context, address string) (net.Conn, *ssh.Client, error) {
 	wire, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return nil, nil, fmt.Errorf("%w: %w", nas.ErrUnreachable, err)
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		wire.SetDeadline(deadline)
@@ -174,12 +181,12 @@ func (c *Client) open(ctx context.Context, address string) (net.Conn, *ssh.Clien
 	if err != nil {
 		wire.Close()
 		switch {
-		case errors.Is(err, ErrHostKey):
-			return nil, nil, ErrHostKey
+		case errors.Is(err, nas.ErrIdentity):
+			return nil, nil, nas.ErrIdentity
 		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, nil, fmt.Errorf("%w: %w", ErrUnauthorized, err)
+			return nil, nil, fmt.Errorf("%w: %w", nas.ErrUnauthorized, err)
 		default:
-			return nil, nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+			return nil, nil, fmt.Errorf("%w: %w", nas.ErrUnreachable, err)
 		}
 	}
 	wire.SetDeadline(time.Time{})

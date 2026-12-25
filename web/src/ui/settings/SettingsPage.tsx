@@ -14,6 +14,7 @@ import type { Choice } from '../Segments'
 import { AboutSettings } from './AboutSettings'
 import { AlertSettings } from './AlertSettings'
 import { useConnectionStates } from './connectionState'
+import { DockerSettings } from './DockerSettings'
 import { FirewallSettings } from './FirewallSettings'
 import { InstallSettings } from './InstallSettings'
 import { NasSettings } from './NasSettings'
@@ -126,11 +127,12 @@ const SECTIONS: { group: string; items: Section[] }[] = [
     items: [
       { id: 'proxmox', name: 'Proxmox', detail: 'Servers, VMs and containers', body: ProxmoxSettings },
       {
-        id: 'openmediavault',
-        name: 'OpenMediaVault',
-        detail: 'Disks, RAID, Docker containers and virtual machines',
-        body: isDemo ? () => <Integration id="nas" name="OpenMediaVault" /> : NasSettings,
+        id: 'nas',
+        name: 'NAS',
+        detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, with disks, RAID and apps',
+        body: isDemo ? () => <Integration id="nas" name="the NAS" /> : NasSettings,
       },
+      { id: 'docker', name: 'Docker', detail: 'Servers with containers, also those that you manage with Portainer', body: DockerSettings },
       {
         id: 'pfsense',
         name: 'pfSense',

@@ -1,7 +1,7 @@
 import type { DiskArray, NasDisk } from '../../../data/types'
+import { TRUENAS, useNas, useNasSystem } from '../../../state/nas'
 import { bytes, count, degrees, percent } from '../../format'
 import { Meter } from '../../Meter'
-import { useNas } from './useNas'
 
 const HOURS_PER_YEAR = 8766
 const KINDS: Record<string, string> = { ssd: 'SSD', hdd: 'Hard disk', nvme: 'NVMe SSD' }
@@ -23,7 +23,7 @@ function ArrayCard({ array: { name, level, capacity, state, health, progress, di
       {progress !== null && <Meter label={sentence(state)} value={percent(progress)} ratio={progress} limits={[2, 2]} />}
       <p>
         {bytes(capacity)}
-        {disks.length > 0 && `, ${count(disks.length)} disks: ${disks.join(', ')}`}
+        {disks.length > 0 && `, ${disks.length === 1 ? '1 disk' : `${count(disks.length)} disks`}: ${disks.join(', ')}`}
         {missing > 0 && `, ${count(missing)} missing`}
       </p>
     </li>
@@ -72,6 +72,7 @@ function DiskTable({ disks }: { disks: NasDisk[] }) {
 }
 
 export function NasStorage() {
+  const system = useNasSystem()
   const { fileSystems, arrays, disks } = useNas()
   return (
     <>
@@ -111,7 +112,11 @@ export function NasStorage() {
             <h3>Disks</h3>
           </div>
           <DiskTable disks={disks} />
-          <p className="note">Health and temperature are read every 30 minutes, and never from a sleeping disk.</p>
+          <p className="note">
+            {system === TRUENAS
+              ? 'TrueNAS watches the disks itself. A disk is healthy when its pool has no trouble with it and there is no warning about it.'
+              : 'Health and temperature are read every 30 minutes, and never from a sleeping disk.'}
+          </p>
         </section>
       )}
     </>

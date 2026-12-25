@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react'
+import { source } from '../../../data/source'
 import type { Container, Machine, NasItem, Telemetry } from '../../../data/types'
 import { useApp } from '../../../state/app'
 import { findNasItem, nasItemKey, powerNasItem, useControl } from '../../../state/control'
+import { mayControl, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
 import { closePopup } from '../../../state/route'
 import { useTelemetry } from '../../../state/telemetry'
 import { AppIcon, AppLinks } from '../../AppIcon'
 import { Facts } from '../../Facts'
 import { PENDING_LABEL, bytes, count, date, percent } from '../../format'
 import { CloseIcon, EditIcon } from '../../icons'
+import { LogView } from '../../LogView'
 import { PowerControls, PowerOff, PowerProblem } from '../../PowerControls'
 import { LiveChart } from '../../TrendChart'
 import { Window } from '../../Window'
+import { WindowTabs } from '../../WindowTabs'
 import { AppUpdate } from './AppUpdate'
 import { appsOf, fallbackOf, iconOf, isContainer, nameOf } from './nasItem'
 import { NasItemEditor } from './NasItemEditor'
@@ -31,29 +35,59 @@ const factsOf = (entry: Container | Machine): [label: string, value: string | nu
         ['State', entry.state.charAt(0).toUpperCase() + entry.state.slice(1)],
       ]
 
+type Tab = 'overview' | 'logs'
+
+const TABS: { id: Tab; name: string }[] = [
+  { id: 'overview', name: 'Overview' },
+  { id: 'logs', name: 'Logs' },
+]
+
 function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine }) {
   const target = nasItemKey(item)
+  const system = useNasSystem()
   const pending = useControl((state) => state.pending[target])
-  const controllable = useTelemetry((state) => state.current.control.nas)
+  const id = useNasId()
+  const controllable = useTelemetry(({ current }) => mayControl(current, id))
   const past = useTelemetry((state) => state.past)
   const { name, title, running } = entry
   const [editing, setEditing] = useState(false)
+  const [tab, setTab] = useState<Tab>('overview')
+  const { appLogs } = useNas()
+  const hasLogs = !past && item.kind === 'container' && Boolean(appLogs)
   const cpu = (telemetry: Telemetry) => findNasItem(telemetry, item)?.cpu ?? null
   const memory = (telemetry: Telemetry) => {
     const found = findNasItem(telemetry, item)
     if (!found) return null
     return isContainer(found) ? found.memory : found.memoryUsed
   }
-  const kind = isContainer(entry) ? 'Docker container' : entry.kind === 'vm' ? 'Virtual machine' : 'LXC'
+  const place = !isContainer(entry) ? (id === 'nas' ? 'on the NAS' : 'on the Docker server') : system === TRUENAS ? 'in TrueNAS' : 'in Docker'
+  const kind = isContainer(entry) ? (system === TRUENAS ? 'App' : 'Docker container') : entry.kind === 'vm' ? 'Virtual machine' : 'LXC'
+
+  const overview = (
+    <div className="guest-overview">
+      {isContainer(entry) && <AppUpdate container={entry} />}
+      {running && (isContainer(entry) || entry.cpu !== null) && (
+        <div className="halves">
+          <div className="card">
+            <LiveChart label="Processor" read={cpu} format={percent} max={1} />
+          </div>
+          <div className="card">
+            <LiveChart label="Memory" read={memory} format={bytes} />
+          </div>
+        </div>
+      )}
+      <Facts items={factsOf(entry)} />
+    </div>
+  )
 
   return (
-    <Window labelledBy="item-name" compact onClose={closePopup} onCancel={editing ? () => setEditing(false) : closePopup} sticky={editing}>
+    <Window labelledBy="item-name" compact={!hasLogs} onClose={closePopup} onCancel={editing ? () => setEditing(false) : closePopup} sticky={editing}>
       <header>
         <AppIcon icon={iconOf(entry)} fallback={fallbackOf(entry)} />
         <div className="guest-heading">
           <h2 id="item-name" tabIndex={-1}>{nameOf(entry)}</h2>
           <p>
-            {title ? `${name} ${isContainer(entry) ? 'in Docker' : 'on the NAS'}` : kind}
+            {title ? `${name} ${place}` : kind}
             <span className="power-state" data-state={pending ? 'pending' : running ? 'running' : 'stopped'} role="status">
               {pending ? PENDING_LABEL[pending] : running ? 'Running' : 'Stopped'}
             </span>
@@ -84,24 +118,19 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
               onRun={(action) => powerNasItem(item, action)}
             />
           ) : (
-            <PowerOff section="openmediavault" />
+            <PowerOff section={id === 'nas' ? 'nas' : 'docker'} />
           )}
-          <div className="tab-panel">
-            <div className="guest-overview">
-              {isContainer(entry) && <AppUpdate container={entry} />}
-              {running && (
-                <div className="halves">
-                  <div className="card">
-                    <LiveChart label="Processor" read={cpu} format={percent} max={1} />
-                  </div>
-                  <div className="card">
-                    <LiveChart label="Memory" read={memory} format={bytes} />
-                  </div>
-                </div>
+          {hasLogs ? (
+            <WindowTabs label={nameOf(entry)} tabs={TABS} tab={tab} onTab={setTab}>
+              {tab === 'overview' ? (
+                overview
+              ) : (
+                <LogView id={target} label={`Log of ${nameOf(entry)}`} load={(query) => source.nasAppLog(name, query)} />
               )}
-              <Facts items={factsOf(entry)} />
-            </div>
-          </div>
+            </WindowTabs>
+          ) : (
+            <div className="tab-panel">{overview}</div>
+          )}
         </>
       )}
     </Window>
@@ -112,8 +141,7 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
 export function NasItemDialog() {
   const item = useApp((state) => state.nasItem)
   const entry = useTelemetry((state) => (item ? findNasItem(state.current, item) : undefined))
-  const known = useTelemetry((state) => Boolean(state.current.nas?.name))
-  const missing = item !== null && known && !entry
+  const missing = item !== null && !entry
 
   useEffect(() => {
     if (missing) closePopup()

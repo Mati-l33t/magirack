@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/nut"
-	"github.com/Mati-l33t/magirack/internal/omv"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 	"github.com/Mati-l33t/magirack/internal/sensors"
 	"github.com/Mati-l33t/magirack/internal/snmp"
@@ -49,14 +49,16 @@ type Observer func(sample *Sample)
 // Devices are the devices to watch. Those that are not connected yet are nil.
 type Devices struct {
 	Proxmox []store.ProxmoxServer
-	NAS     *omv.Client
+	NAS     nas.Client
 	// NASLog can be nil.
 	NASLog NASLog
 	// Images can be nil.
 	Images ImageChecker
 	// NASProfiles has what the owner added to containers and machines of the NAS.
 	NASProfiles map[store.NASItem]store.Profile
-	Firewall    *snmp.Connection
+	// Dockers are the servers with containers by their number.
+	Dockers  map[int]nas.Client
+	Firewall *snmp.Connection
 	// FirewallReports is true when the firewall also sends reports.
 	FirewallReports bool
 	Switch          *snmp.Connection
@@ -68,6 +70,8 @@ type Service struct {
 	log      *slog.Logger
 	memory   Memory
 	sensors  sensors.Reader
+	icons    IconFinder
+	images   ImageChecker
 	nas      *nasWatcher
 	firewall *firewallWatcher
 	network  *switchWatcher
@@ -83,6 +87,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	monitors []*Monitor
+	dockers  []*dockerWatcher
 	signs    store.Signs
 	control  Control
 	rules    Rules
@@ -130,6 +135,8 @@ func (p *Profiles) setNAS(item store.NASItem, profile store.Profile) {
 // Control tells what the owner allows beyond reading.
 type Control struct {
 	NAS bool
+	// Dockers are the Docker servers by their number.
+	Dockers map[int]bool
 	// Servers are the Proxmox servers by the number of their connection.
 	Servers map[int]HostControl
 }
@@ -139,7 +146,8 @@ func NewService(devices Devices, icons IconFinder, reader sensors.Reader, profil
 	service := &Service{
 		log: log, memory: memory, sensors: reader, profiles: &Profiles{byKey: profiles, onNAS: devices.NASProfiles}, signs: signs,
 		observers: observers, rules: DefaultRules,
-		nas: newNASWatcher(icons, log), firewall: newFirewallWatcher(log), network: newSwitchWatcher(log), ups: newUPSWatcher(log),
+		icons: icons, images: devices.Images,
+		nas: newNASWatcher("NAS", SourceNAS, icons, devices.Images, log), firewall: newFirewallWatcher(log), network: newSwitchWatcher(log), ups: newUPSWatcher(log),
 		wake: make(chan struct{}, 1), subscribers: map[chan []byte]struct{}{},
 	}
 	for _, server := range devices.Proxmox {
@@ -150,8 +158,11 @@ func NewService(devices Devices, icons IconFinder, reader sensors.Reader, profil
 			return nil, err
 		}
 	}
-	service.nas.logbook, service.nas.images = devices.NASLog, devices.Images
+	service.nas.logbook = devices.NASLog
 	service.nas.connect(devices.NAS)
+	for id, client := range devices.Dockers {
+		service.ConnectDocker(id, client)
+	}
 	service.firewall.connect(devices.Firewall)
 	service.firewall.reports.reset(devices.Firewall != nil && devices.FirewallReports)
 	service.network.connect(devices.Switch)
@@ -176,6 +187,9 @@ func (s *Service) Close() {
 	defer s.connecting.Unlock()
 	s.stop()
 	s.nas.disconnect()
+	for _, watcher := range s.watchingDockers() {
+		watcher.disconnect()
+	}
 	s.firewall.disconnect()
 	s.network.disconnect()
 	s.ups.disconnect()
@@ -184,19 +198,24 @@ func (s *Service) Close() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.monitors = nil
+	s.monitors, s.dockers = nil, nil
 	s.dropAll()
 }
 
-// ConnectNAS replaces the OpenMediaVault server. A nil client disconnects.
-func (s *Service) ConnectNAS(client *omv.Client) {
+// ConnectNAS replaces the NAS. A nil client disconnects.
+func (s *Service) ConnectNAS(client nas.Client) {
 	s.connecting.Lock()
 	defer s.connecting.Unlock()
 	s.nas.connect(client)
 	s.refresh()
 }
 
-// NAS returns nil when no OpenMediaVault server is connected.
+// NASAppLog returns the latest lines of an app on the NAS, the newest one last.
+func (s *Service) NASAppLog(ctx context.Context, name string) ([]nas.LogLine, error) {
+	return s.nas.appLog(ctx, name)
+}
+
+// NAS returns nil when no NAS is connected.
 func (s *Service) NAS() *NAS {
 	return s.nas.current()
 }
@@ -388,6 +407,18 @@ func (s *Service) ChangeSigns(signs store.Signs) error {
 		}
 	}
 	signs.Servers = servers
+	dockers := maps.Clone(s.signs.Dockers)
+	if dockers == nil {
+		dockers = map[int]string{}
+	}
+	for id, name := range signs.Dockers {
+		if name == "" {
+			delete(dockers, id)
+		} else {
+			dockers[id] = name
+		}
+	}
+	signs.Dockers = dockers
 	if err := s.memory.SaveSigns(signs); err != nil {
 		return err
 	}
@@ -508,8 +539,9 @@ func (s *Service) report() {
 }
 
 // hasDevices tells whether anything other than a Proxmox server is connected.
+// It needs the lock to be held.
 func (s *Service) hasDevices() bool {
-	return s.nas.current() != nil || s.firewall.current() != nil || s.network.current() != nil || s.ups.current() != nil
+	return s.nas.current() != nil || len(s.dockers) > 0 || s.firewall.current() != nil || s.network.current() != nil || s.ups.current() != nil
 }
 
 // sample needs the lock to be held.
@@ -525,7 +557,7 @@ func (s *Service) sample(states []hostState) Sample {
 		hosts[index] = state.Host
 	}
 	sample := Sample{
-		Time: now(), Hosts: hosts, NAS: s.nas.current().customize(s.profiles), Firewall: s.firewall.reports.complete(s.firewall.current()),
+		Time: now(), Hosts: hosts, NAS: s.nas.current().customize(0, s.profiles), Dockers: s.customizeDockers(), Firewall: s.firewall.reports.complete(s.firewall.current()),
 		Signs:   Signs{NAS: s.signs.NAS, Firewall: s.signs.Firewall, Switch: s.signs.Switch, UPS: s.signs.UPS},
 		Control: SampleControl{NAS: s.control.NAS},
 		Limits:  Limits{Processor: s.rules.Processor},

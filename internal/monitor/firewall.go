@@ -236,7 +236,7 @@ func (s *Service) SeenDevices() []SeenDevice {
 	}
 	known := map[string]SeenDevice{}
 	// Without Proxmox there are no hosts, and the list only has fewer names.
-	sample := Sample{Hosts: s.latest(), NAS: s.nas.current()}
+	sample := Sample{Hosts: s.latest(), NAS: s.nas.current(), Dockers: dockerStates(s.watchingDockers())}
 	for _, device := range rackDevices(sample) {
 		known[device.address] = SeenDevice{Name: device.name, Page: device.page}
 	}

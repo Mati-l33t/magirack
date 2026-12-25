@@ -34,6 +34,14 @@ func (s *Server) saveSigns(w http.ResponseWriter, r *http.Request) {
 		signs.Servers[id] = strings.TrimSpace(name)
 		names = append(names, signs.Servers[id])
 	}
+	for id, name := range signs.Dockers {
+		if s.Monitor.Docker(id) == nil {
+			s.reply(w, http.StatusNotFound, failure{monitor.ErrUnknownDocker.Error()})
+			return
+		}
+		signs.Dockers[id] = strings.TrimSpace(name)
+		names = append(names, signs.Dockers[id])
+	}
 	for _, name := range names {
 		if utf8.RuneCountInString(name) > maxSignLength || strings.ContainsFunc(name, unicode.IsControl) {
 			s.reply(w, http.StatusBadRequest, failure{errSign.Error()})

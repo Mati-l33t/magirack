@@ -1,6 +1,8 @@
-import type { Container, Machine, Telemetry } from '../../../data/types'
+import { useMemo } from 'react'
+import type { Container, Machine, NasStatus, Telemetry } from '../../../data/types'
 import { nasItemKey, useControl } from '../../../state/control'
-import { openNasItem, openSettings } from '../../../state/route'
+import { findNas, nasNumber, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
+import { deviceOfPage, openNasItem, openSettings } from '../../../state/route'
 import { useTelemetry } from '../../../state/telemetry'
 import { useAttention } from '../../../state/useAttention'
 import { AppIcon } from '../../AppIcon'
@@ -13,14 +15,9 @@ import { RecordedChart, RecordingToolbar } from '../../RecordedChart'
 import { useRecording } from '../../useRecording'
 import { iconOf, nameOf, newerOf } from './nasItem'
 import { NasItemDialog } from './NasItemDialog'
-import { useNas } from './useNas'
 
 /** More links would make the card taller than its neighbours. */
 const LINKS_ON_CARD = 4
-
-const processor = ({ nas }: Telemetry) => nas?.cpu ?? null
-const received = ({ nas }: Telemetry) => nas?.received ?? null
-const sent = ({ nas }: Telemetry) => nas?.sent ?? null
 
 function CardLinks({ links }: { links: { name: string; url: string }[] }) {
   return links.slice(0, LINKS_ON_CARD).map(({ name, url }, index) => (
@@ -31,8 +28,9 @@ function CardLinks({ links }: { links: { name: string; url: string }[] }) {
 }
 
 function ContainerCard({ container }: { container: Container }) {
-  const pending = useControl((state) => state.pending[nasItemKey({ kind: 'container', name: container.name })])
-  const { name, image, version, apps, links, running, health, status, cpu, memory } = container
+  const item = { server: nasNumber(useNasId()), kind: 'container' as const, name: container.name }
+  const pending = useControl((state) => state.pending[nasItemKey(item)])
+  const { image, version, apps, links, running, health, status, cpu, memory } = container
   const update = newerOf(container)
   const shown = nameOf(container)
   const picture = <AppIcon icon={iconOf(container)} fallback="container" />
@@ -49,7 +47,7 @@ function ContainerCard({ container }: { container: Container }) {
         )}
         <div>
           <strong>
-            <button type="button" aria-haspopup="dialog" onClick={() => openNasItem({ kind: 'container', name })}>
+            <button type="button" aria-haspopup="dialog" onClick={() => openNasItem(item)}>
               {shown}
             </button>
           </strong>
@@ -79,14 +77,15 @@ function ContainerCard({ container }: { container: Container }) {
 
 function MachineCard({ machine }: { machine: Machine }) {
   const { name, kind, running, state, cores, cpu, memoryUsed, memoryTotal, apps = [] } = machine
-  const pending = useControl((store) => store.pending[nasItemKey({ kind, name })])
+  const item = { server: nasNumber(useNasId()), kind, name }
+  const pending = useControl((store) => store.pending[nasItemKey(item)])
   return (
     <li className="card service-card" data-running={running}>
       <header>
         <AppIcon icon={iconOf(machine)} fallback="machine" />
         <div>
           <strong>
-            <button type="button" aria-haspopup="dialog" onClick={() => openNasItem({ kind, name })}>
+            <button type="button" aria-haspopup="dialog" onClick={() => openNasItem(item)}>
               {nameOf(machine)}
             </button>
           </strong>
@@ -97,8 +96,13 @@ function MachineCard({ machine }: { machine: Machine }) {
       </header>
       {running && !pending ? (
         <>
-          <Meter label="CPU" value={percent(cpu ?? 0)} ratio={cpu ?? 0} />
-          <Meter label="Memory" value={bytes(memoryUsed)} ratio={memoryUsed / (memoryTotal || 1)} limits={[1.1, 1.2]} />
+          {cpu !== null && <Meter label="CPU" value={percent(cpu)} ratio={cpu} />}
+          {memoryUsed > 0 && <Meter label="Memory" value={bytes(memoryUsed)} ratio={memoryUsed / (memoryTotal || 1)} limits={[1.1, 1.2]} />}
+          {cpu === null && memoryUsed === 0 && (
+            <p className="status" data-status="ok">
+              Running
+            </p>
+          )}
           {apps.length > 0 && (
             <footer>
               <CardLinks links={apps} />
@@ -117,11 +121,33 @@ function MachineCard({ machine }: { machine: Machine }) {
 const running = (items: { running: boolean }[]) => `${items.filter((item) => item.running).length} of ${items.length} running`
 
 export function NasOverview() {
+  const id = useNasId()
   const nas = useNas()
-  const recording = useRecording('nas')
+  const system = useNasSystem()
+  const recording = useRecording(id)
+  const [processor, received, sent] = useMemo(
+    () => (['cpu', 'received', 'sent'] as const).map((value: keyof Pick<NasStatus, 'cpu' | 'received' | 'sent'>) => (telemetry: Telemetry) => findNas(telemetry, id)?.[value] ?? null),
+    [id],
+  )
   const outdated = useTelemetry(({ past }) => !past) && nas.outdated && !nas.problem
   const updates = nas.containers.filter(newerOf).length
-  const attention = useAttention().filter(({ page, id }) => page.startsWith('/storage') && id !== 'nas')
+  const attention = useAttention().filter((item) => deviceOfPage(item.page) === id && item.id !== id)
+  const containers = nas.containers.length > 0 && (
+    <section>
+      <div className="section-title">
+        <h3>{system === TRUENAS ? 'Apps' : 'Docker'}</h3>
+        <p>
+          {running(nas.containers)}
+          {updates > 0 && `, ${updates} ${updates === 1 ? 'update' : 'updates'}`}
+        </p>
+      </div>
+      <ul className="bays">
+        {nas.containers.map((container) => (
+          <ContainerCard key={container.id} container={container} />
+        ))}
+      </ul>
+    </section>
+  )
   return (
     <>
       {attention.length > 0 && (
@@ -131,12 +157,14 @@ export function NasOverview() {
       )}
       {outdated && (
         <p className="settings-hint">
-          There is a newer program for your NAS.{' '}
-          <button type="button" className="quiet" onClick={() => openSettings('openmediavault')}>
+          There is a newer program for your {id === 'nas' ? 'NAS' : 'Docker server'}.{' '}
+          <button type="button" className="quiet" onClick={() => openSettings(id === 'nas' ? 'nas' : 'docker')}>
             Show the commands
           </button>
         </p>
       )}
+      {/* They are what a Docker server is there for. */}
+      {id !== 'nas' && containers}
       <RecordingToolbar recording={recording} />
       <div className="halves">
         <div className="card">
@@ -158,22 +186,7 @@ export function NasOverview() {
           <Facts items={[['Uptime', duration(nas.uptime)]]} />
         </div>
       </div>
-      {nas.containers.length > 0 && (
-        <section>
-          <div className="section-title">
-            <h3>Docker</h3>
-            <p>
-              {running(nas.containers)}
-              {updates > 0 && `, ${updates} ${updates === 1 ? 'update' : 'updates'}`}
-            </p>
-          </div>
-          <ul className="bays">
-            {nas.containers.map((container) => (
-              <ContainerCard key={container.id} container={container} />
-            ))}
-          </ul>
-        </section>
-      )}
+      {id === 'nas' && containers}
       {nas.machines.length > 0 && (
         <section>
           <div className="section-title">

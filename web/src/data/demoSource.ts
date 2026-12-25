@@ -49,11 +49,12 @@ function history(range: StoredRange, read: (sample: Telemetry) => Omit<HistoryPo
 }
 
 /** The same values that the server records. */
-function recordedValues({ hosts, nas, firewall, ups }: Telemetry, device: string): Partial<Record<string, number>> {
+function recordedValues({ hosts, nas: storage, dockers, firewall, ups }: Telemetry, device: string): Partial<Record<string, number>> {
   const known = (values: Record<string, number | null | undefined>) =>
     Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] => entry[1] != null))
-  if (device === 'nas') {
-    return known({ cpu: nas?.cpu, memory: nas?.memoryUsed, temperature: nas?.temperature, used: nas?.used, received: nas?.received, sent: nas?.sent })
+  const nas = device === 'nas' ? storage : dockers.find(({ id }) => `docker/${id}` === device)
+  if (nas) {
+    return known({ cpu: nas.cpu, memory: nas.memoryUsed, temperature: nas.temperature, used: nas.used, received: nas.received, sent: nas.sent })
   }
   if (device === 'firewall') {
     return known({ cpu: firewall?.cpu, download: firewall?.download, upload: firewall?.upload, blocked: firewall?.blockedPerMinute, states: firewall?.states, delay: firewall?.details?.gateways[0]?.delay, temperature: firewall?.details?.temperature })
@@ -210,8 +211,8 @@ export const demoSource: Source = {
   backups: async (host) => backups(host),
   updates: async (host) => (hostIn(sampleDemo(now()), host)?.updates ? DEMO_UPDATES : []),
   saveProfile: async (key, profile) => setDemoProfile(key, profile),
-  saveNasProfile: async ({ name }, profile) => setDemoNasProfile(name, profile),
-  imageUpdates: async () => ({ automatic: true, checking: false, images: 7, checkedAt: now() - 3 * 3600, private: [], silent: [] }),
+  saveNasProfile: async (item, profile) => setDemoNasProfile(item, profile),
+  imageUpdates: async () => ({ automatic: true, checking: false, images: 13, checkedAt: now() - 3 * 3600, private: [], silent: [] }),
   setImageUpdates: async () => {},
   checkImages: refuse,
   saveSigns: async (signs) => setDemoSigns(signs),
@@ -227,8 +228,10 @@ export const demoSource: Source = {
   disconnectServer: refuse,
   nas: refuse,
   nasLog: async (query) => demoLog(query, now()),
+  nasAppLog: async () => [],
   nasStops: async () => demoStops(now()),
   connectNas: refuse,
+  connectTrueNas: refuse,
   disconnectNas: refuse,
   snmp: refuse,
   connectSnmp: refuse,
@@ -242,9 +245,15 @@ export const demoSource: Source = {
   packetTotals: async () => demoPacketTotals(now()),
   firewallLog: async (query, topic) => demoFirewallLog(query, topic, now()),
   powerGuest,
-  powerNasItem: async ({ name }, action) => {
+  dockers: async () => ({
+    commands: '',
+    servers: sampleDemo(now()).dockers.map(({ id, system = '', name, version, problem }) => ({ id, addresses: [`192.0.2.${20 + id}`], system, name, version, problem })),
+  }),
+  connectDocker: refuse,
+  disconnectDocker: refuse,
+  powerNasItem: async (item, action) => {
     await wait(powerTask(action).seconds)
-    setDemoNasPower(name, endsRunning(action))
+    setDemoNasPower(item, endsRunning(action))
   },
   openConsole: () => {
     throw new Error('The demo has no consoles.')

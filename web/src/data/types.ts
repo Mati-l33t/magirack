@@ -51,8 +51,10 @@ export interface Guest {
 
 export type PowerAction = 'start' | 'shutdown' | 'reboot' | 'stop'
 
-/** Container or virtual machine of the NAS. */
+/** Container or virtual machine of the NAS or of a Docker server. */
 export interface NasItem {
+  /** Number of the Docker server, or 0 for the NAS. */
+  server: number
   kind: 'container' | 'vm' | 'lxc'
   name: string
 }
@@ -287,6 +289,8 @@ export interface Machine extends Custom {
 }
 
 export interface NasStatus {
+  /** What runs on it, for example "TrueNAS". Empty until it is known, and missing in old recordings. */
+  system?: string
   name: string
   model: string
   version: string
@@ -306,8 +310,10 @@ export interface NasStatus {
   updates: number | null
   /** An update waits for a restart. */
   restart: boolean
-  /** False when the program on the NAS is too old to send its log. */
+  /** False when the NAS does not share its log. */
   logs: boolean
+  /** Tells whether the logs of the apps can be read. Old recordings do not have it. */
+  appLogs?: boolean
   /** The program on the NAS is older than this MagiRack. Old recordings do not have it. */
   outdated?: boolean
   /** It went down without a shutdown in the last day. */
@@ -320,6 +326,15 @@ export interface NasStatus {
   machines: Machine[]
   /** Set while the NAS cannot be reached. The other values are then the last known ones. */
   problem: Problem | null
+}
+
+/** A server with containers next to the NAS. It tells the same about itself. */
+export interface DockerStatus extends NasStatus {
+  id: number
+  /** Name the owner chose for the rack, or empty. */
+  sign: string
+  /** Containers may be started and stopped. */
+  control: boolean
 }
 
 /** One entry of the system log of the NAS. */
@@ -356,11 +371,25 @@ export interface NasStop {
 /** Connection to the NAS as the settings page shows it. */
 export interface NasInfo {
   connected: boolean
+  /** Read over the API of TrueNAS, without a program on the server. */
+  trueNAS: boolean
   commands: string
   addresses: string[]
+  /** Only for TrueNAS, like the fingerprint of its certificate. */
+  user: string
+  fingerprint: string
+  /** Empty until the server has answered. */
+  system: string
   name: string
   version: string
   problem: Problem | null
+}
+
+/** The Docker servers as the settings page shows them. */
+export interface DockerInfo {
+  /** The same ones prepare every server. */
+  commands: string
+  servers: ({ id: number } & Pick<NasInfo, 'addresses' | 'system' | 'name' | 'version' | 'problem'>)[]
 }
 
 export interface FirewallNetwork {
@@ -734,14 +763,16 @@ export interface HistorySize {
 
 /** Device in the rack. There can be several servers, as in "server/1.pve". */
 export type ServerId = `server/${string}`
+/** There can be several, as in "docker/1". */
+export type DockerId = `docker/${number}`
 export type NeighbourId = 'nas' | 'firewall' | 'switch' | 'ups'
-export type DeviceId = ServerId | NeighbourId
+export type DeviceId = ServerId | DockerId | NeighbourId
 
 /** Names the owner gave to the devices next to the servers. Empty ones use the usual name. */
 export type Signs = Record<NeighbourId, string>
 
 /** Changed names. Servers that are left out keep theirs. */
-export type SignChanges = Signs & { servers: Record<string, string> }
+export type SignChanges = Signs & { servers: Record<string, string>; dockers: Record<number, string> }
 
 export interface Telemetry {
   time: number
@@ -749,6 +780,8 @@ export interface Telemetry {
   hosts: HostStatus[]
   /** Null while no NAS is connected. */
   nas: NasStatus | null
+  /** The servers with containers in the order of the rack. */
+  dockers: DockerStatus[]
   /** Null while no firewall is connected. */
   firewall: FirewallStatus | null
   /** Null while no switch is connected. */
@@ -785,6 +818,9 @@ export interface ConnectionInfo {
 
 /** Either the code from the setup commands, or the parts entered by hand. */
 export type ConnectionForm = { code: string } | { address: string; tokenId: string; secret: string; fingerprint: string }
+
+/** The same for TrueNAS. */
+export type TrueNasForm = { code: string } | { address: string; user: string; key: string; fingerprint: string }
 
 /** Whether the owner allows something beyond reading. */
 export interface ControlInfo {

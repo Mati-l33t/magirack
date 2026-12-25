@@ -1,9 +1,11 @@
-// Package omv reads the state of an OpenMediaVault server.
+// Package linuxnas reads the state of a NAS with OpenMediaVault, or with plain
+// Debian or Ubuntu.
 //
-// The API of OpenMediaVault only answers full administrators. To stay read
-// only, the owner installs a small report script instead, and MagiRack starts
-// it over SSH with a key that is not allowed to do anything else.
-package omv
+// The API of OpenMediaVault only answers full administrators, and the others
+// have none. To stay read only, the owner installs a small report script
+// instead, and MagiRack starts it over SSH with a key that is not allowed to do
+// anything else.
+package linuxnas
 
 import (
 	"crypto/ed25519"
@@ -14,6 +16,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,8 +55,13 @@ var controlScript string
 var setupScript string
 
 const (
-	// printCode ends the setup with the code that ParseCode reads.
-	printCode = `echo; echo "$(hostname -I)|$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2; exit}')|$(cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub)" | base64 -w 0; echo; echo`
+	// printCode ends the setup with the code that ParseCode reads. The networks
+	// of Docker and of virtual machines are left out, because their addresses
+	// are the same on many servers. The SSH server only tells its port when its
+	// folder is there, and on Ubuntu that is not the case before the first visitor.
+	printCode = `mkdir -p /run/sshd; echo
+ADDRESSES=$(ip -o address show scope global | awk '$2 ~ /^(docker|br-|veth|virbr|lxcbr|lxdbr|incusbr)/ {next} {sub("/.*", "", $4); print $4}')
+echo "$(echo ${ADDRESSES:-$(hostname -I)})|$(/usr/sbin/sshd -T | awk '$1 == "port" {print $2; exit}')|$(cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub)" | base64 -w 0; echo; echo`
 	printDone = `echo; echo "Almost done. Now press 'Check and turn on' in MagiRack."; echo`
 )
 
@@ -88,6 +96,11 @@ type Connection struct {
 	// and not all of them can be reached from outside.
 	Addresses []string `json:"addresses"`
 	HostKey   string   `json:"hostKey"`
+}
+
+// Shares tells whether both have an address in common.
+func (c Connection) Shares(other Connection) bool {
+	return slices.ContainsFunc(c.Addresses, func(address string) bool { return slices.Contains(other.Addresses, address) })
 }
 
 // ParseCode reads the code printed by the setup commands: the addresses, the

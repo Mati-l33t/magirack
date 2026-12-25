@@ -1,8 +1,10 @@
-import type { DeviceId, NasItem, NeighbourId, ServerId } from '../data/types'
+import type { DeviceId, DockerId, NasItem, NeighbourId, ServerId } from '../data/types'
 
-export type { DeviceId, ServerId }
-export const SETTINGS = ['proxmox', 'openmediavault', 'pfsense', 'switch', 'ups', 'alerts', 'appearance', 'install', 'account', 'about'] as const
+export type { DeviceId, DockerId, ServerId }
+export const SETTINGS = ['proxmox', 'nas', 'docker', 'pfsense', 'switch', 'ups', 'alerts', 'appearance', 'install', 'account', 'about'] as const
 export type SettingsSection = (typeof SETTINGS)[number]
+/** Saved links can still have the names from before. */
+const FORMER_SETTINGS: Record<string, SettingsSection> = { openmediavault: 'nas' }
 /** Pages of the overview on the screen of the rack console. */
 export const BOARDS = ['servers', 'map'] as const
 export type BoardId = (typeof BOARDS)[number]
@@ -14,7 +16,7 @@ export interface Route {
   section: string
   /** VM or container opened on the server page. */
   guestKey: string | null
-  /** Container or virtual machine opened on the NAS page. */
+  /** Container or virtual machine opened on the page of the NAS or a Docker server. */
   nasItem: NasItem | null
   /** Part of the settings page, or null while it is closed. */
   settings: SettingsSection | null
@@ -37,7 +39,11 @@ export const serverDevice = (id: string): ServerId => `server/${id}`
 export const isServer = (device: DeviceId): device is ServerId => device.startsWith('server/')
 /** ID of the server, which is empty for the place of the first one until it is known. */
 export const serverOf = (device: ServerId) => device.slice('server/'.length)
-const pathOf = (device: DeviceId) => (isServer(device) ? device : PATHS[device])
+export const dockerDevice = (id: number): DockerId => `docker/${id}`
+export const isDocker = (device: DeviceId): device is DockerId => device.startsWith('docker/')
+/** Number of the Docker server. */
+export const dockerOf = (device: DockerId) => Number(device.slice('docker/'.length))
+const pathOf = (device: DeviceId) => (isServer(device) || isDocker(device) ? device : PATHS[device])
 
 /** Splits an address into the device and the rest, as in "server/1.pve/104". */
 function parseDevice(address: string): { device: DeviceId | null; rest: string[] } {
@@ -46,6 +52,7 @@ function parseDevice(address: string): { device: DeviceId | null; rest: string[]
     const named = /^\d+\../.test(rest[0] ?? '')
     return { device: serverDevice(named ? rest[0] : ''), rest: named ? rest.slice(1) : rest }
   }
+  if (path === 'docker') return { device: /^\d+$/.test(rest[0] ?? '') ? dockerDevice(Number(rest[0])) : null, rest: rest.slice(1) }
   return { device: (Object.keys(PATHS) as NeighbourId[]).find((id) => PATHS[id] === path) ?? null, rest }
 }
 
@@ -65,10 +72,11 @@ export function readRoute(): Route {
   const [path] = location.hash.replace(/^#\/?/, '').split('/')
   const server = device && isServer(device) ? serverOf(device) : ''
   const guestKey = server && /^\d+$/.test(detail ?? '') ? `${server.split('.')[0]}.${detail}` : null
-  const kind = device === 'nas' && name ? NAS_ITEMS.find((id) => id === detail) : undefined
-  const nasItem = kind ? { kind, name: decodeURIComponent(name) } : null
+  const docker = device && isDocker(device) ? dockerOf(device) : 0
+  const kind = (device === 'nas' || docker > 0) && name ? NAS_ITEMS.find((id) => id === detail) : undefined
+  const nasItem = kind ? { server: docker, kind, name: decodeURIComponent(name) } : null
   const section = device && guestKey === null && !nasItem ? (detail ?? '') : ''
-  const settings = path === 'settings' ? (SETTINGS.find((id) => id === detail) ?? SETTINGS[0]) : null
+  const settings = path === 'settings' ? (SETTINGS.find((id) => id === detail) ?? FORMER_SETTINGS[detail] ?? SETTINGS[0]) : null
   const wall = path === 'wall'
   const board = (wall && detail !== 'rack') || path === 'screen' ? (BOARDS.find((id) => id === detail) ?? BOARDS[0]) : null
   return { device, section, guestKey, nasItem, settings, board, wall, alerts: path === 'alerts' }
@@ -149,8 +157,8 @@ export function openGuestRoute(host: string, id: number) {
   openPage(guestPage(host, id))
 }
 
-export function openNasItem({ kind, name }: NasItem) {
-  openPage(`/${PATHS.nas}/${kind}/${encodeURIComponent(name)}`)
+export function openNasItem({ server, kind, name }: NasItem) {
+  openPage(`/${pathOf(server > 0 ? dockerDevice(server) : 'nas')}/${kind}/${encodeURIComponent(name)}`)
 }
 
 /** Steps back to the page the popup was opened from, so the browser history stays clean. */

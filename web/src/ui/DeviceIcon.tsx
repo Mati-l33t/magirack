@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import type { DeviceId, NeighbourId } from '../data/types'
-import { isServer } from '../state/route'
+import { isDocker, isServer } from '../state/route'
 
-type Kind = 'rack' | 'server' | NeighbourId
+type Kind = 'rack' | 'server' | 'docker' | NeighbourId
 
 /** Each device as it looks from the front. */
 const SHAPES: Record<Kind, ReactNode> = {
@@ -17,6 +17,12 @@ const SHAPES: Record<Kind, ReactNode> = {
       <rect x="2.5" y="3.8" width="19" height="7" rx="1.8" />
       <rect x="2.5" y="13.2" width="19" height="7" rx="1.8" />
       <path d="M6.2 7.3h.01M6.2 16.7h.01M13 7.3h5M13 16.7h5" />
+    </>
+  ),
+  docker: (
+    <>
+      <rect x="2.5" y="13.2" width="19" height="7" rx="1.8" />
+      <path d="M6.2 16.7h.01M13 16.7h5M4.4 10.2V6.4h4.2v3.8ZM9.9 10.2V6.4h4.2v3.8ZM15.4 10.2V6.4h4.2v3.8Z" />
     </>
   ),
   nas: (
@@ -47,7 +53,7 @@ const SHAPES: Record<Kind, ReactNode> = {
 
 /** Without a device it shows the rack. */
 export function DeviceIcon({ device }: { device: DeviceId | null }) {
-  const kind = device === null ? 'rack' : isServer(device) ? 'server' : device
+  const kind = device === null ? 'rack' : isServer(device) ? 'server' : isDocker(device) ? 'docker' : device
   return (
     <svg
       className="device-icon"

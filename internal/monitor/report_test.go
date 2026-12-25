@@ -91,7 +91,7 @@ func TestReportsStop(t *testing.T) {
 
 func TestReportNames(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := &Service{nas: newNASWatcher(nil, log), firewall: newFirewallWatcher(log)}
+	service := &Service{nas: newNASWatcher("NAS", SourceNAS, nil, nil, log), firewall: newFirewallWatcher(log)}
 	service.firewall.latest = &Firewall{
 		Networks: []FirewallNetwork{{Name: "WAN", Device: "em1", Addresses: []string{"203.0.113.4"}}},
 		devices:  []pfsense.Device{{Address: "192.0.2.40", Hardware: "02:00:5e:00:00:40"}, {Address: "192.0.2.41", Hardware: "02:00:5e:00:00:41"}},

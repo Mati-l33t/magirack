@@ -20,7 +20,7 @@ func TestSigns(t *testing.T) {
 	app.expect(http.StatusNoContent, app.send("PUT", "/api/signs", `{"servers":{"1.pve":"  Atlas ","2.tower":"Tower"},"nas":"Åland 📦"}`))
 	// A server that is not mentioned keeps its name, and an empty name removes it.
 	app.expect(http.StatusNoContent, app.send("PUT", "/api/signs", `{"servers":{"2.tower":""},"nas":"Åland 📦"}`))
-	want := store.Signs{Servers: map[string]string{"1.pve": "Atlas"}, NAS: "Åland 📦"}
+	want := store.Signs{Servers: map[string]string{"1.pve": "Atlas"}, Dockers: map[int]string{}, NAS: "Åland 📦"}
 	if signs, err := app.store.Signs(); err != nil || !reflect.DeepEqual(signs, want) {
 		t.Errorf("signs = %+v (%v), want %+v", signs, err, want)
 	}

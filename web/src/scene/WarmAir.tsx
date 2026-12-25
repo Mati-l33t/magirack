@@ -1,10 +1,8 @@
 import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { AdditiveBlending, Color, ShaderMaterial, Vector2 } from 'three'
-import { EMPTY_HOST } from '../data/empty'
-import type { ServerId } from '../data/types'
-import { findHost } from '../state/hosts'
-import { serverOf } from '../state/route'
+import { readComputer } from '../state/computers'
+import type { ComputerId } from '../state/computers'
 import { useTelemetry } from '../state/telemetry'
 import { heatColor, HOLES } from './skin'
 import { useSurfaces } from './surfaces'
@@ -38,7 +36,7 @@ const shader = {
 }
 
 /** Shows the heat of the processors behind the grille of a closed server. */
-export function WarmAir({ id }: { id: ServerId }) {
+export function WarmAir({ id }: { id: ComputerId }) {
   const surface = useSurfaces()
   const material = useRef<ShaderMaterial>(null)
   const uniforms = useMemo(
@@ -52,7 +50,7 @@ export function WarmAir({ id }: { id: ServerId }) {
   )
 
   useFrame(() => {
-    const { cpuTemperatures } = findHost(useTelemetry.getState().current, serverOf(id)) ?? EMPTY_HOST
+    const { cpuTemperatures } = readComputer(useTelemetry.getState().current, id)
     if (!material.current) return
     const color: Color = material.current.uniforms.color.value
     if (cpuTemperatures.length > 0) heatColor(Math.max(...cpuTemperatures), color)

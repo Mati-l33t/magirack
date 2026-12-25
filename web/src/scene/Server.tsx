@@ -3,10 +3,9 @@ import { useMemo, useRef } from 'react'
 import { Color, Group, InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, PointLight } from 'three'
 import { prefersReducedMotion } from '../state/motion'
 import { useSession } from '../state/session'
-import { EMPTY_HOST } from '../data/empty'
-import type { HostStatus, ServerId, Telemetry } from '../data/types'
-import { findHost } from '../state/hosts'
-import { serverOf } from '../state/route'
+import type { HostStatus, Telemetry } from '../data/types'
+import { readComputer } from '../state/computers'
+import type { ComputerId } from '../state/computers'
 import { useTelemetry } from '../state/telemetry'
 import { Device } from './Device'
 import { drawServer } from './displayPictures'
@@ -57,15 +56,12 @@ const dimmLights = dimmPositions.map(([x, y, z]): Position => [x, y + 0.335, z])
 type HostRule = (host: HostStatus, ...rest: Rest<Parameters<LightRule>>) => void
 type Rest<Values extends unknown[]> = Values extends [unknown, ...infer Others] ? Others : never
 
-/** Values of one server, read on every frame. */
-const readHost = (telemetry: Telemetry, id: ServerId) => findHost(telemetry, serverOf(id)) ?? EMPTY_HOST
-
 /** Turns rules about one server into rules about everything. */
-const forHost = (id: ServerId) => {
-  const light = (rule: HostRule): LightRule => (telemetry, ...rest) => rule(readHost(telemetry, id), ...rest)
-  const temperature = (read: (host: HostStatus, index: number) => number | null) => (telemetry: Telemetry, index: number) => read(readHost(telemetry, id), index)
+const forHost = (id: ComputerId) => {
+  const light = (rule: HostRule): LightRule => (telemetry, ...rest) => rule(readComputer(telemetry, id), ...rest)
+  const temperature = (read: (host: HostStatus, index: number) => number | null) => (telemetry: Telemetry, index: number) => read(readComputer(telemetry, id), index)
   return {
-    runs: (telemetry: Telemetry) => !readHost(telemetry, id).problem,
+    runs: (telemetry: Telemetry) => !readComputer(telemetry, id).problem,
     drives: light(driveRule),
     memory: light(memoryRule),
     driveTemperature: temperature(({ disks }, index) => disks[index]?.temperature ?? null),
@@ -93,7 +89,7 @@ const memoryRule: HostRule = (host, index, _time, { signal, glow }, target) => {
   if (level > 0) target.multiplyScalar(glow * 0.9)
 }
 
-function Fans({ id }: { id: ServerId }) {
+function Fans({ id }: { id: ComputerId }) {
   const { frame, rotor } = usePart('fan')
   const { materials, heat, signal, glow } = useSkin()
   const ringColor = useMemo(() => signal.accent.clone().multiplyScalar(glow), [signal, glow])
@@ -102,7 +98,7 @@ function Fans({ id }: { id: ServerId }) {
   const matrix = useRef(new Matrix4())
 
   useFrame((_, delta) => {
-    const { fanSpeeds } = readHost(useTelemetry.getState().current, id)
+    const { fanSpeeds } = readComputer(useTelemetry.getState().current, id)
     fanPositions.forEach((position, index) => {
       angles.current[index] += Math.min(delta, 0.1) * (4 + ((fanSpeeds[index] ?? USUAL_FAN_SPEED) / FULL_FAN_SPEED) * 26)
       matrix.current.makeRotationZ(angles.current[index]).setPosition(...position)
@@ -137,14 +133,14 @@ function Fans({ id }: { id: ServerId }) {
   )
 }
 
-function Processor({ id, index, position }: { id: ServerId; index: number; position: Position }) {
+function Processor({ id, index, position }: { id: ComputerId; index: number; position: Position }) {
   const { theme, heat } = useSkin()
   const material = useRef<MeshBasicMaterial>(null)
   const light = useRef<PointLight>(null)
   const level = useRef(0)
 
   useFrame((_, delta) => {
-    const temperature = readHost(useTelemetry.getState().current, id).cpuTemperatures[index] ?? 0
+    const temperature = readComputer(useTelemetry.getState().current, id).cpuTemperatures[index] ?? 0
     level.current = MathUtils.damp(level.current, MathUtils.clamp((temperature - 35) / 50, 0, 1), 3, delta)
     const strength = theme === 'dark' ? 0.75 + level.current * 0.6 : 1
     if (material.current) material.current.color.set('#ff7a1a').lerp(hot, level.current).multiplyScalar(strength)
@@ -164,7 +160,7 @@ function Processor({ id, index, position }: { id: ServerId; index: number; posit
 }
 const hot = new Color('#ff2a12')
 
-export function Server({ id, y }: { id: ServerId; y: number }) {
+export function Server({ id, y }: { id: ComputerId; y: number }) {
   const parts = usePart('server')
   const drive = usePart('drive-small').drive
   const { heatsink } = usePart('heatsink')
@@ -221,14 +217,14 @@ export function Server({ id, y }: { id: ServerId; y: number }) {
 }
 
 /** Ring around the power button: orange and breathing in standby or before a server is connected, green when running, red without an answer. */
-function PowerRing({ id }: { id: ServerId }) {
+function PowerRing({ id }: { id: ComputerId }) {
   const { signal, glow } = useSkin()
   const mesh = useRef<Mesh>(null)
   const material = useRef<MeshBasicMaterial>(null)
 
   useFrame(({ clock }) => {
     if (!mesh.current || !material.current) return
-    const host = readHost(useTelemetry.getState().current, id)
+    const host = readComputer(useTelemetry.getState().current, id)
     const level = host.id === '' ? 0 : powerAt(mesh.current.matrixWorld.elements[13])
     const { color } = material.current
     if (power.alarm > 0) color.copy(signal.failed).multiplyScalar(glow)

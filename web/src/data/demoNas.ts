@@ -1,5 +1,5 @@
 import { demoStrain } from './demoLog'
-import type { Container, Custom, Machine, NasDisk, NasStatus, Profile } from './types'
+import type { Container, Custom, DockerStatus, Machine, NasDisk, NasItem, NasStatus, Profile } from './types'
 import { wave } from './wave'
 
 const DAY = 86_400
@@ -8,7 +8,9 @@ const TIB = 1024 ** 4
 /** Day on which the images of the demo were built. */
 const BUILT = Date.UTC(2026, 10, 20) / 1000
 
-const CONTAINERS: [name: string, image: string, icon: string, port: number, memory: number, running?: boolean][] = [
+type DemoContainer = [name: string, image: string, icon: string, port: number, memory: number, running?: boolean]
+
+const CONTAINERS: DemoContainer[] = [
   ['jellyfin', 'jellyfin/jellyfin:10', 'jellyfin', 8096, 1.4],
   ['sonarr', 'linuxserver/sonarr:4', 'sonarr', 8989, 0.3],
   ['radarr', 'linuxserver/radarr:5', 'radarr', 7878, 0.35],
@@ -16,6 +18,16 @@ const CONTAINERS: [name: string, image: string, icon: string, port: number, memo
   ['syncthing', 'syncthing/syncthing:2', 'syncthing', 8384, 0.2],
   ['paperless', 'paperless-ngx/paperless-ngx:2', 'paperless-ngx', 8000, 0.9],
   ['old-wiki', 'dokuwiki/dokuwiki:2024', 'dokuwiki', 8090, 0, false],
+]
+
+/** What runs on the Docker server. */
+const DOCKER_CONTAINERS: DemoContainer[] = [
+  ['portainer', 'portainer/portainer-ce:lts', 'portainer', 9443, 0.1],
+  ['home-assistant', 'home-assistant/home-assistant:stable', 'home-assistant', 8123, 0.7],
+  ['nginx-proxy-manager', 'jc21/nginx-proxy-manager:2', 'nginx-proxy-manager', 81, 0.2],
+  ['uptime-kuma', 'louislam/uptime-kuma:2', 'uptime-kuma', 3001, 0.2],
+  ['grafana', 'grafana/grafana:12', 'grafana', 3000, 0.3],
+  ['postgres', 'library/postgres:17', 'postgresql', 5432, 0.4],
 ]
 
 /** Version in use and the newest one. */
@@ -27,59 +39,70 @@ const VERSIONS: Record<string, [version: string, newest?: string]> = {
   syncthing: ['2.0.12', '2.1.0'],
   paperless: ['2.20.3'],
   'old-wiki': ['2024-02-06', '2025-05-14'],
+  portainer: ['2.33.5'],
+  'home-assistant': ['2026.12.2', '2026.12.3'],
+  'nginx-proxy-manager': ['2.13.4'],
+  'uptime-kuma': ['2.0.2'],
+  grafana: ['12.3.0'],
+  postgres: ['17.7'],
 }
 
+/** By the number of the server and the name. */
+const keyOf = ({ server, name }: Pick<NasItem, 'server' | 'name'>) => `${server} ${name}`
+
 const profiles = new Map<string, Profile>([
-  ['paperless', { name: 'Documents', apps: [{ name: 'Paperless', url: 'https://documents.example.org', icon: 'paperless-ngx' }] }],
+  ['0 paperless', { name: 'Documents', apps: [{ name: 'Paperless', url: 'https://documents.example.org', icon: 'paperless-ngx' }] }],
 ])
 
-export const setDemoNasProfile = (name: string, profile: Profile) => void profiles.set(name, profile)
+export const setDemoNasProfile = (item: NasItem, profile: Profile) => void profiles.set(keyOf(item), profile)
 
-function customOf(name: string): Custom {
-  const profile = profiles.get(name)
+function customOf(key: string): Custom {
+  const profile = profiles.get(key)
   return { title: profile?.name ?? '', ownIcon: profile?.icon ?? '', apps: profile?.apps ?? [] }
 }
 
 const changes = new Map<string, { running: boolean; since: number }>()
 
 /** Records that a container or machine was started or stopped, from now on. */
-export function setDemoNasPower(name: string, running: boolean) {
-  changes.set(name, { running, since: Date.now() / 1000 })
+export function setDemoNasPower(item: NasItem, running: boolean) {
+  changes.set(keyOf(item), { running, since: Date.now() / 1000 })
 }
 
-const changeOf = (name: string, time: number) => {
-  const change = changes.get(name)
+const changeOf = (key: string, time: number) => {
+  const change = changes.get(key)
   return change && change.since <= time ? change : null
 }
 
-function container(time: number, entry: (typeof CONTAINERS)[number], index: number): Container {
+function container(time: number, server: number, entry: DemoContainer, index: number): Container {
   const [name, image, icon, port, memory, initially = true] = entry
   const [version, newest] = VERSIONS[name]
-  const change = changeOf(name, time)
+  const key = keyOf({ server, name })
+  const change = changeOf(key, time)
   const running = change?.running ?? initially
   const age = change ? `${Math.max(1, Math.round(time - change.since))} seconds` : running ? `${3 + index} days` : '5 weeks'
   return {
     id: name,
     name,
     image,
-    project: 'media',
+    project: server === 0 ? 'media' : 'home',
     running,
     health: running ? 'ok' : 'unknown',
     status: running ? `Up ${age}` : `Exited (0) ${age} ago`,
-    cpu: running ? wave(time, index + 120, 60) * 0.12 : null,
+    cpu: running ? wave(time, index + 120 + server * 20, 60) * 0.12 : null,
     memory: running ? (memory || 0.1) * GIB : null,
     icon,
-    links: running ? [{ port, url: `http://192.0.2.20:${port}` }] : [],
+    links: running ? [{ port, url: `http://192.0.2.${20 + server}:${port}` }] : [],
     version,
     created: BUILT - index * 6 * DAY,
     notes: 'https://github.com/',
     update: newest ? { id: newest, version: newest, created: BUILT + 9 * DAY, tag: '', rebuild: false } : null,
-    ...customOf(name),
+    ...customOf(key),
   }
 }
 
 function machine(time: number, name: string, cores: number, memory: number, initially: boolean): Machine {
-  const running = changeOf(name, time)?.running ?? initially
+  const key = keyOf({ server: 0, name })
+  const running = changeOf(key, time)?.running ?? initially
   return {
     name,
     kind: 'vm',
@@ -89,11 +112,12 @@ function machine(time: number, name: string, cores: number, memory: number, init
     cpu: running ? wave(time, 130, 80) * 0.3 : null,
     memoryUsed: running ? memory * 0.78 * GIB : 0,
     memoryTotal: memory * GIB,
-    ...customOf(name),
+    ...customOf(key),
   }
 }
 
 export const demoNas = (time: number, disks: NasDisk[]): NasStatus => ({
+  system: 'OpenMediaVault',
   name: 'nas',
   model: '2U storage server',
   version: '8.0 (Synchrony)',
@@ -129,7 +153,50 @@ export const demoNas = (time: number, disks: NasDisk[]): NasStatus => ({
     { name: 'SSH', description: '', state: 'running' },
     { name: 'Rsync', description: '', state: 'off' },
   ],
-  containers: CONTAINERS.map((entry, index) => container(time, entry, index)),
+  containers: CONTAINERS.map((entry, index) => container(time, 0, entry, index)),
   machines: [machine(time, 'windows-11', 4, 8, true), machine(time, 'test-lab', 2, 4, false)],
+  problem: null,
+})
+
+export const DEMO_DOCKER = 1
+
+export const demoDocker = (time: number, sign: string): DockerStatus => ({
+  id: DEMO_DOCKER,
+  sign,
+  control: true,
+  system: 'Debian',
+  name: 'crane',
+  model: 'Mini server',
+  version: '13.2 (trixie)',
+  processor: '8-core processor',
+  cores: 8,
+  kernel: '6.12.57+deb13-amd64',
+  uptime: 23 * DAY + (time % DAY),
+  cpu: 0.06 + wave(time, 141, 65) * 0.3,
+  temperature: 46 + wave(time, 142, 110) * 10,
+  memoryUsed: (5 + wave(time, 143, 240) * 2) * GIB,
+  memoryTotal: 16 * GIB,
+  used: 118 * GIB,
+  capacity: 460 * GIB,
+  received: 2 + wave(time, 144, 50) * 26,
+  sent: 3 + wave(time, 145, 45) * 34,
+  updates: 0,
+  restart: false,
+  logs: false,
+  crashed: false,
+  disks: [
+    {
+      id: 'nvme0n1', model: '500 GB NVMe', serial: '', kind: 'nvme', use: 'System', capacity: 465 * GIB, used: 118 * GIB, activity: wave(time, 146, 8),
+      lifeLeft: 0.94, temperature: 41 + wave(time, 147, 200) * 6, health: 'ok', hours: 6100, note: '',
+    },
+  ],
+  fileSystems: [{ name: 'System', type: 'ext4', used: 118 * GIB, capacity: 460 * GIB }],
+  arrays: [],
+  services: [
+    { name: 'Docker', description: '', state: 'running' },
+    { name: 'SSH', description: '', state: 'running' },
+  ],
+  containers: DOCKER_CONTAINERS.map((entry, index) => container(time, DEMO_DOCKER, entry, index)),
+  machines: [],
   problem: null,
 })

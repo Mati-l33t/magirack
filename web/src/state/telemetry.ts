@@ -3,7 +3,7 @@ import { EMPTY } from '../data/empty'
 import { isDemo, source } from '../data/source'
 import type { Problem, Telemetry } from '../data/types'
 import { useApp } from './app'
-import { serverDevice } from './route'
+import { dockerDevice, serverDevice } from './route'
 import { useSession } from './session'
 
 /** Seconds of live data that charts show. */
@@ -44,6 +44,7 @@ const withoutControl = (sample: Telemetry): Telemetry => ({
   ...sample,
   control: { nas: false },
   hosts: sample.hosts.map((host) => ({ ...host, control: { guests: false, consoles: false } })),
+  dockers: sample.dockers.map((docker) => ({ ...docker, control: false })),
 })
 
 export function showPast(view: View) {
@@ -58,10 +59,12 @@ export function goLive() {
 }
 
 /** Puts servers in the rack as soon as they are connected. */
-function showServers({ hosts }: Telemetry) {
-  const { servers, setServers } = useApp.getState()
-  const connected = hosts.map(({ id }) => serverDevice(id))
-  if (connected.join() !== servers.join()) setServers(connected)
+function showServers(telemetry: Telemetry) {
+  const { servers, dockers, setServers, setDockers } = useApp.getState()
+  const hosts = telemetry.hosts.map(({ id }) => serverDevice(id))
+  if (hosts.join() !== servers.join()) setServers(hosts)
+  const containers = telemetry.dockers.map(({ id }) => dockerDevice(id))
+  if (containers.join() !== dockers.join()) setDockers(containers)
 }
 
 /** Puts the other devices in the rack as soon as they are connected. */
@@ -87,7 +90,7 @@ export function startFeed() {
     },
     problem: (problem) => {
       if (problem?.setup) {
-        useApp.getState().setServers([])
+        showServers(EMPTY)
         if (!isDemo) showDevices(EMPTY)
         update({ ...INITIAL, problem })
         return

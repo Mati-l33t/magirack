@@ -3,10 +3,10 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Color, MathUtils, ShaderMaterial } from 'three'
 import type { Material } from 'three'
-import type { DeviceId, ServerId, SwitchPort, Telemetry } from '../data/types'
+import type { DeviceId, SwitchPort, Telemetry } from '../data/types'
 import { useApp } from '../state/app'
-import { findHost, useServers } from '../state/hosts'
-import { serverOf } from '../state/route'
+import { readComputer, useComputers } from '../state/computers'
+import type { ComputerId } from '../state/computers'
 import { useTelemetry } from '../state/telemetry'
 import { at, internetRoute, LANE, linkRoute, patchRoute, patchStrap, ringAt, SIDE, sideRoute, STRAP } from './cableRoutes'
 import { Device } from './Device'
@@ -226,7 +226,7 @@ const USUAL_LINKS = { firewall: 1, nas: 11 }
 const USUAL_SERVER_LINKS = [9, 13, 15, 7, 5, 3]
 
 /** Ports whose cables are drawn individually because the other end is in the rack. */
-function useRackLinks(servers: ServerId[]): RackLinks {
+function useRackLinks(servers: ComputerId[]): RackLinks {
   const links = useTelemetry(({ current }) => {
     const found = new Map<DeviceId, number>()
     for (const port of current.switch?.ports ?? []) {
@@ -279,9 +279,9 @@ function PatchCables({ height, color, links }: { height: number; color: string; 
 const ORANGE = { dark: '#b84000', light: '#d44c00' }
 const COLD_CABLE = '#1a1c22'
 
-const hostTraffic = (id: ServerId) => (telemetry: Telemetry) => (findHost(telemetry, serverOf(id))?.cpu ?? 0) * 600
+const hostTraffic = (id: ComputerId) => (telemetry: Telemetry) => readComputer(telemetry, id).cpu * 600
 
-function ServerCable({ id, points, color }: { id: ServerId; points: Position[]; color: string }) {
+function ServerCable({ id, points, color }: { id: ComputerId; points: Position[]; color: string }) {
   const traffic = useMemo(() => hostTraffic(id), [id])
   return <Cable points={points} color={color} traffic={traffic} />
 }
@@ -290,7 +290,7 @@ export function Cabling({ heights }: Pick<RackPlan, 'heights'>) {
   const { theme } = useSkin()
   const { ring } = usePart('rack')
   const { nas, firewall, switch: hasSwitch } = useApp((state) => state.integrations)
-  const servers = useServers()
+  const servers = useComputers()
   const links = useRackLinks(servers)
   const quiet = theme === 'dark' ? '#17181a' : '#3a3b3f'
 

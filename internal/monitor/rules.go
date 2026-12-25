@@ -32,9 +32,11 @@ type Limits struct {
 	Processor int `json:"processor"`
 }
 
-// Source names a device that findings are about: the ID of a server or one of these.
+// Source names a device that findings are about: the ID of a Proxmox server or one of these.
 const (
-	SourceNAS      = "nas"
+	SourceNAS = "nas"
+	// SourceDocker is followed by the number of the Docker server.
+	SourceDocker   = "docker/"
 	SourceFirewall = "firewall"
 	// SourceReports is what the program on the firewall sends, which can stop alone.
 	SourceReports = "firewall-reports"

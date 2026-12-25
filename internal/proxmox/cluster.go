@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 const (
@@ -105,7 +107,7 @@ func (c Connection) Through(member Member) Connection {
 func Unreachable(err error) bool {
 	var network net.Error
 	var status StatusError
-	return errors.As(err, &network) || errors.Is(err, ErrFingerprint) || errors.Is(err, context.DeadlineExceeded) ||
+	return errors.As(err, &network) || errors.Is(err, certificate.ErrChanged) || errors.Is(err, context.DeadlineExceeded) ||
 		errors.As(err, &status) && status.Code >= http.StatusInternalServerError
 }
 

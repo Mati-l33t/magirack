@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +16,7 @@ import (
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/images"
-	"github.com/Mati-l33t/magirack/internal/omv"
+	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/registry"
 	"github.com/Mati-l33t/magirack/internal/store"
 )
@@ -27,8 +29,10 @@ const (
 	shortID      = 12
 )
 
-// NAS is the state of an OpenMediaVault server.
+// NAS is the state of a server for files.
 type NAS struct {
+	// System is what runs on it, for example "OpenMediaVault". It is empty until the first report.
+	System      string   `json:"system"`
 	Name        string   `json:"name"`
 	Model       string   `json:"model"`
 	Version     string   `json:"version"`
@@ -40,7 +44,7 @@ type NAS struct {
 	Temperature *float64 `json:"temperature"`
 	MemoryUsed  float64  `json:"memoryUsed"`
 	MemoryTotal float64  `json:"memoryTotal"`
-	// Used and Capacity leave out the system disk.
+	// Used and Capacity leave out the system disk, unless there is nothing else.
 	Used     float64 `json:"used"`
 	Capacity float64 `json:"capacity"`
 	// Received and Sent are in Mbit/s.
@@ -49,8 +53,10 @@ type NAS struct {
 	Updates  *int     `json:"updates"`
 	// Restart is true when an update waits for a restart.
 	Restart bool `json:"restart"`
-	// Logs is false when the script on the server is too old to send its log.
+	// Logs is false when the NAS does not share its log.
 	Logs bool `json:"logs"`
+	// AppLogs tells whether AppLog works.
+	AppLogs bool `json:"appLogs"`
 	// Outdated means that the program on the NAS is from before this version of the app.
 	Outdated bool `json:"outdated"`
 	// Crashed is true on the day after it went down without a shutdown.
@@ -141,7 +147,7 @@ func customOf(profile store.Profile) Custom {
 
 // customize returns a copy with the names, icons and links that the owner
 // chose, sorted by the names on the screen.
-func (n *NAS) customize(profiles *Profiles) *NAS {
+func (n *NAS) customize(server int, profiles *Profiles) *NAS {
 	if n == nil {
 		return nil
 	}
@@ -149,7 +155,7 @@ func (n *NAS) customize(profiles *Profiles) *NAS {
 	result.Containers = slices.Clone(n.Containers)
 	for index := range result.Containers {
 		item := &result.Containers[index]
-		item.Custom = customOf(profiles.getNAS(store.NASItem{Kind: omv.KindContainer, Name: item.Name}))
+		item.Custom = customOf(profiles.getNAS(store.NASItem{Server: server, Kind: nas.KindContainer, Name: item.Name}))
 	}
 	slices.SortFunc(result.Containers, func(a, b Container) int {
 		return cmp.Or(stoppedLast(a.Running, b.Running), compareNames(a.Title, a.Name, b.Title, b.Name))
@@ -157,7 +163,7 @@ func (n *NAS) customize(profiles *Profiles) *NAS {
 	result.Machines = slices.Clone(n.Machines)
 	for index := range result.Machines {
 		item := &result.Machines[index]
-		item.Custom = customOf(profiles.getNAS(store.NASItem{Kind: item.Kind, Name: item.Name}))
+		item.Custom = customOf(profiles.getNAS(store.NASItem{Server: server, Kind: item.Kind, Name: item.Name}))
 	}
 	slices.SortFunc(result.Machines, func(a, b Machine) int {
 		return cmp.Or(stoppedLast(a.Running, b.Running), compareNames(a.Title, a.Name, b.Title, b.Name))
@@ -171,12 +177,11 @@ func compareNames(titleA, nameA, titleB, nameB string) int {
 	return cmp.Or(strings.Compare(a, b), strings.Compare(nameA, nameB))
 }
 
-// Has tells whether the container or machine is on the NAS.
-func (n *NAS) Has(item store.NASItem) bool {
+func (n *NAS) has(item store.NASItem) bool {
 	if n == nil {
 		return false
 	}
-	if item.Kind == omv.KindContainer {
+	if item.Kind == nas.KindContainer {
 		return slices.ContainsFunc(n.Containers, func(container Container) bool { return container.Name == item.Name })
 	}
 	return slices.ContainsFunc(n.Machines, func(machine Machine) bool { return machine.Kind == item.Kind && machine.Name == item.Name })
@@ -206,8 +211,8 @@ type IconFinder interface {
 
 // ImageChecker looks for newer versions of images.
 type ImageChecker interface {
-	// Track takes the images that are in use now.
-	Track(list []images.Image)
+	// Track takes the images that are in use on a server now.
+	Track(server string, list []images.Image)
 	// Find returns nil when there is nothing newer.
 	Find(image images.Image) *images.Update
 	// Version also knows many images that do not tell their version.
@@ -218,12 +223,13 @@ type ImageChecker interface {
 type NASLog interface {
 	// Receive gets every report. It returns true for a day after the NAS went
 	// down without a shutdown.
-	Receive(report omv.Report) bool
+	Receive(report nas.Report) bool
 }
 
-// nasWatcher follows one OpenMediaVault server.
+// nasWatcher follows a NAS or a Docker server.
 type nasWatcher struct {
 	follower[NAS]
+	source  string
 	icons   IconFinder
 	images  ImageChecker
 	logbook NASLog
@@ -231,26 +237,59 @@ type nasWatcher struct {
 	// found holds the icons by image and name.
 	found    map[string]string
 	iconsDue time.Time
+
+	clientMu sync.Mutex
+	client   nas.Client
 }
 
-func newNASWatcher(icons IconFinder, log *slog.Logger) *nasWatcher {
+// ErrNoAppLogs is for a NAS that keeps the logs of its apps to itself.
+var ErrNoAppLogs = errors.New("this NAS does not share the logs of its apps")
+
+// newNASWatcher needs what the owner calls such a server, for example "NAS". Images can be nil.
+func newNASWatcher(name, source string, icons IconFinder, images ImageChecker, log *slog.Logger) *nasWatcher {
 	return &nasWatcher{
 		follower: follower[NAS]{
-			name: "OpenMediaVault", log: log, describe: describeNAS,
+			name: "the " + name, log: log.With("device", source), describe: func(err error) string { return describeNAS(name, err) },
 			problem: func(nas *NAS) **Problem { return &nas.Problem },
 		},
-		icons: icons,
-		found: map[string]string{},
+		source: source,
+		icons:  icons,
+		images: images,
+		found:  map[string]string{},
 	}
 }
 
 // connect replaces the server. A nil client disconnects.
-func (w *nasWatcher) connect(client *omv.Client) {
+func (w *nasWatcher) connect(client nas.Client) {
 	if client == nil {
+		w.setClient(nil)
 		w.disconnect()
+		if w.images != nil {
+			w.images.Track(w.source, nil)
+		}
 		return
 	}
-	w.follow(emptyNAS(), func(ctx context.Context) error { return w.watch(ctx, client) })
+	empty := emptyNAS()
+	empty.System = client.System()
+	w.setClient(client)
+	w.follow(empty, func(ctx context.Context) error { return w.watch(ctx, client) })
+}
+
+func (w *nasWatcher) setClient(client nas.Client) {
+	w.clientMu.Lock()
+	defer w.clientMu.Unlock()
+	w.client = client
+}
+
+// appLog asks the NAS what an app wrote lately.
+func (w *nasWatcher) appLog(ctx context.Context, name string) ([]nas.LogLine, error) {
+	w.clientMu.Lock()
+	client, able := w.client.(nas.AppLogs)
+	w.clientMu.Unlock()
+	if !able {
+		return nil, ErrNoAppLogs
+	}
+	return client.AppLog(ctx, name)
 }
 
 func emptyNAS() *NAS {
@@ -260,11 +299,13 @@ func emptyNAS() *NAS {
 	}
 }
 
-func (w *nasWatcher) watch(ctx context.Context, client *omv.Client) error {
+func (w *nasWatcher) watch(ctx context.Context, client nas.Client) error {
 	var background sync.WaitGroup
 	defer background.Wait()
-	return client.Watch(ctx, func(address string, report omv.Report) {
+	_, appLogs := client.(nas.AppLogs)
+	return client.Watch(ctx, func(address string, report nas.Report) {
 		nas := convert(address, report, w.knownIcons())
+		nas.AppLogs = appLogs
 		if w.logbook != nil {
 			nas.Crashed = w.logbook.Receive(report)
 		}
@@ -277,7 +318,7 @@ func (w *nasWatcher) watch(ctx context.Context, client *omv.Client) error {
 }
 
 // findUpdates needs the containers in the order of the report.
-func (w *nasWatcher) findUpdates(report omv.Report, nas *NAS) {
+func (w *nasWatcher) findUpdates(report nas.Report, nas *NAS) {
 	if w.images == nil {
 		return
 	}
@@ -292,7 +333,7 @@ func (w *nasWatcher) findUpdates(report omv.Report, nas *NAS) {
 		nas.Containers[index].Update, nas.Containers[index].Version = w.images.Find(image), w.images.Version(image)
 		list = append(list, image)
 	}
-	w.images.Track(list)
+	w.images.Track(w.source, list)
 }
 
 // knownIcons returns a map that is never modified.
@@ -302,30 +343,30 @@ func (w *nasWatcher) knownIcons() map[string]string {
 	return w.found
 }
 
-func describeNAS(err error) string {
+func describeNAS(name string, err error) string {
 	switch {
-	case errors.Is(err, omv.ErrHostKey):
-		return "OpenMediaVault has another SSH key than before"
-	case errors.Is(err, omv.ErrUnauthorized):
-		return "OpenMediaVault does not accept the key of MagiRack"
-	case errors.Is(err, omv.ErrReport):
-		return "The report script on OpenMediaVault does not work"
+	case errors.Is(err, nas.ErrIdentity):
+		return "The " + name + " has another key or certificate than before"
+	case errors.Is(err, nas.ErrUnauthorized):
+		return "The " + name + " does not accept the key of MagiRack"
+	case errors.Is(err, nas.ErrReport):
+		return "The " + name + " does not report its state"
 	default:
-		return "OpenMediaVault does not respond"
+		return "The " + name + " does not respond"
 	}
 }
 
-func iconKey(container omv.Container) string {
+func iconKey(container nas.Container) string {
 	return container.Image + " " + container.Name
 }
 
-func (w *nasWatcher) needsIcons(report omv.Report) bool {
+func (w *nasWatcher) needsIcons(report nas.Report) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if time.Now().Before(w.iconsDue) {
 		return false
 	}
-	missing := slices.ContainsFunc(report.Containers, func(container omv.Container) bool {
+	missing := slices.ContainsFunc(report.Containers, func(container nas.Container) bool {
 		_, known := w.found[iconKey(container)]
 		return !known
 	})
@@ -336,7 +377,7 @@ func (w *nasWatcher) needsIcons(report omv.Report) bool {
 	return missing
 }
 
-func (w *nasWatcher) findIcons(ctx context.Context, report omv.Report) {
+func (w *nasWatcher) findIcons(ctx context.Context, report nas.Report) {
 	ctx, cancel := context.WithTimeout(ctx, iconTimeout)
 	defer cancel()
 	found := map[string]string{}
@@ -353,9 +394,10 @@ func (w *nasWatcher) findIcons(ctx context.Context, report omv.Report) {
 	w.found, w.iconsDue = found, time.Time{}
 }
 
-func convert(address string, report omv.Report, icons map[string]string) *NAS {
+func convert(address string, report nas.Report, icons map[string]string) *NAS {
 	nas := emptyNAS()
 	nas.address = address
+	nas.System = report.System
 	nas.Name = report.Name
 	nas.Model = model(report)
 	nas.Version = report.Version
@@ -372,7 +414,7 @@ func convert(address string, report omv.Report, icons map[string]string) *NAS {
 	nas.Updates = report.Updates
 	nas.Restart = report.Restart
 	nas.Logs = report.Log != nil
-	nas.Outdated = report.Program < omv.Program
+	nas.Outdated = report.Outdated
 	nas.DockerSilent = report.DockerSilent
 
 	for _, entry := range report.FileSystems {
@@ -381,6 +423,13 @@ func convert(address string, report omv.Report, icons map[string]string) *NAS {
 		if entry.Name != "System" && entry.Type != "mergerfs" {
 			nas.Used += entry.Used
 			nas.Capacity += entry.Size
+		}
+	}
+	if nas.Capacity == 0 {
+		// Everything is on the system disk.
+		for _, system := range nas.FileSystems {
+			nas.Used += system.Used
+			nas.Capacity += system.Capacity
 		}
 	}
 	slices.SortStableFunc(nas.FileSystems, func(a, b FileSystem) int { return cmp.Compare(b.Capacity, a.Capacity) })
@@ -432,7 +481,7 @@ func stoppedLast(a, b bool) int {
 }
 
 // model leaves out the texts that some makers forgot to replace.
-func model(report omv.Report) string {
+func model(report nas.Report) string {
 	unnamed := func(text string) bool {
 		text = strings.ToLower(text)
 		return text == "" || strings.Contains(text, "to be filled") || strings.HasPrefix(text, "system ") || text == "default string"
@@ -453,7 +502,7 @@ func toMegabits(bytes *float64) *float64 {
 	return new(*bytes * 8 / 1e6)
 }
 
-func nasDisk(entry omv.Disk, systems []omv.FileSystem, dropped map[string]string) NASDisk {
+func nasDisk(entry nas.Disk, systems []nas.FileSystem, dropped map[string]string) NASDisk {
 	disk := NASDisk{
 		Disk: Disk{
 			ID: entry.Name, Model: entry.Model, Serial: entry.Serial, Kind: entry.Kind, Capacity: entry.Size,
@@ -485,6 +534,8 @@ func nasDisk(entry omv.Disk, systems []omv.FileSystem, dropped map[string]string
 		disk.Health, disk.Note = HealthFailed, "Dropped out of "+array
 	case entry.Passed != nil && !*entry.Passed:
 		disk.Health, disk.Note = HealthFailed, "SMART test failed"
+	case entry.Trouble != "":
+		disk.Health, disk.Note = HealthWarning, entry.Trouble
 	case entry.BadSectors > 0:
 		disk.Health, disk.Note = HealthWarning, plural(int(entry.BadSectors), "bad sector")
 	case entry.Temperature != nil && *entry.Temperature >= limit:
@@ -506,7 +557,7 @@ func plural(count int, name string) string {
 	return strconv.Itoa(count) + " " + name + "s"
 }
 
-func array(entry omv.Array) Array {
+func array(entry nas.Array) Array {
 	result := Array{
 		Name: entry.Name, Level: levelName(entry.Level), Capacity: entry.Size,
 		Progress: entry.Progress, Disks: []string{}, Missing: entry.Missing,
@@ -516,7 +567,9 @@ func array(entry omv.Array) Array {
 		result.Disks = append(result.Disks, member.Name)
 	}
 	switch {
-	case entry.Level == "zfs" && entry.State != "online", entry.State == "inactive":
+	case entry.State == "degraded" && entry.Action == "recover":
+		result.State, result.Health = "rebuilding", HealthWarning
+	case strings.HasPrefix(entry.Level, "zfs") && entry.State != "online", entry.State == "inactive":
 		result.State, result.Health = entry.State, HealthFailed
 	case entry.Missing > 0 && entry.Action == "recover":
 		result.State, result.Health = "rebuilding", HealthWarning
@@ -532,11 +585,23 @@ func array(entry omv.Array) Array {
 	return result
 }
 
-// levelName turns "raid5" into "RAID 5" and "btrfs raid1" into "Btrfs RAID 1".
+// appWord is what the system calls the things it runs in Docker.
+func (n *NAS) appWord() string {
+	if n.System == nas.TrueNAS {
+		return "App"
+	}
+	return "Container"
+}
+
+// levelName turns "raid5" into "RAID 5", "btrfs raid1" into "Btrfs RAID 1" and "zfs raidz2" into "ZFS RAID-Z2".
 func levelName(level string) string {
 	words := strings.Fields(level)
 	for index, word := range words {
 		switch {
+		case strings.HasPrefix(word, "raidz"):
+			words[index] = "RAID-Z" + strings.TrimPrefix(word, "raidz")
+		case word == "draid":
+			words[index] = "dRAID"
 		case strings.HasPrefix(word, "raid"):
 			words[index] = "RAID " + strings.TrimPrefix(word, "raid")
 		case word == "zfs":
@@ -551,7 +616,7 @@ func levelName(level string) string {
 // otherPorts belong to services that a browser cannot open.
 var otherPorts = []int{21, 22, 25, 53, 111, 139, 445, 465, 587, 853, 993, 1883, 2049, 3306, 5432, 5672, 6379, 6881, 8883, 11211, 27017, 51413}
 
-func container(address string, entry omv.Container, icon string) Container {
+func container(address string, entry nas.Container, icon string) Container {
 	result := Container{
 		ID: entry.ID[:min(len(entry.ID), shortID)], Name: entry.Name, Image: entry.Image, Project: entry.Project,
 		Running: entry.State == "running", Status: entry.Status, CPU: entry.CPU, Memory: entry.Memory,
@@ -560,6 +625,12 @@ func container(address string, entry omv.Container, icon string) Container {
 	if build := entry.Build; build != nil {
 		result.Version, result.Created, result.Notes = registry.VersionOf(build.Labels), build.Created, registry.NotesOf(build.Labels)
 	}
+	if entry.Version != "" {
+		result.Version = entry.Version
+	}
+	if entry.Update != "" {
+		result.Update = &images.Update{ID: entry.Update}
+	}
 	switch {
 	case entry.State == "restarting", entry.State == "dead":
 		result.Health = HealthFailed
@@ -567,6 +638,14 @@ func container(address string, entry omv.Container, icon string) Container {
 		result.Health = HealthWarning
 	case result.Running:
 		result.Health = HealthOK
+	}
+	for _, page := range entry.Pages {
+		if link, ok := pageLink(address, page); ok {
+			result.Links = append(result.Links, link)
+		}
+	}
+	if len(result.Links) > 0 {
+		return result
 	}
 	for _, port := range entry.Ports {
 		if !slices.Contains(otherPorts, port) {
@@ -580,49 +659,78 @@ func container(address string, entry omv.Container, icon string) Container {
 	return result
 }
 
+// pageLink completes the address of a page that a NAS knows for an app. It often
+// has no real server name, because the app listens on all addresses.
+func pageLink(address, page string) (Link, bool) {
+	target, err := url.Parse(page)
+	if err != nil || target.Scheme != "http" && target.Scheme != "https" {
+		return Link{}, false
+	}
+	port, err := strconv.Atoi(cmp.Or(target.Port(), map[string]string{"http": "80", "https": "443"}[target.Scheme]))
+	if err != nil {
+		return Link{}, false
+	}
+	host := target.Hostname()
+	if known, err := netip.ParseAddr(host); host == "" || err == nil && known.IsUnspecified() {
+		target.Host = net.JoinHostPort(address, strconv.Itoa(port))
+	}
+	return Link{port, target.String()}, true
+}
+
 const (
 	pageNAS        = "/storage"
-	pageNASStorage = "/storage/disks"
-	pageNASSystem  = "/storage/system"
-	pageNASLogs    = "/storage/logs"
+	pageNASStorage = "/disks"
+	pageNASSystem  = "/system"
+	pageNASLogs    = "/logs"
 )
 
-// nasAttention lists what the owner should look at on the NAS.
-func nasAttention(nas *NAS, f *finder) {
+// words name the parts of a server. Findings about a Docker server come with its name.
+type words struct {
+	docker, disk, storage, service string
+}
+
+var (
+	nasWords    = words{"Docker on the NAS", "NAS disk", "NAS storage", "NAS service"}
+	dockerWords = words{"Docker", "Disk", "Storage", "Service"}
+)
+
+// nasAttention lists what the owner should look at on a NAS or a Docker server.
+func nasAttention(nas *NAS, words words, f *finder) {
 	if nas == nil {
 		return
 	}
 	if nas.Problem != nil {
-		page := pageNAS
+		page := ""
 		if nas.Logs {
 			page = pageNASLogs
 		}
-		f.add("nas", HealthFailed, page, "%s", nas.Problem.Title)
+		f.add(f.source, HealthFailed, page, "%s", nas.Problem.Title)
 		return
 	}
+	own := func(id string) string { return f.source + "-" + id }
 	if nas.Crashed {
-		f.add("nas-crashed", HealthWarning, pageNASLogs, "OpenMediaVault went down without a shutdown")
+		f.add(own("crashed"), HealthWarning, pageNASLogs, "The NAS went down without a shutdown")
 	}
 	if nas.DockerSilent {
-		f.add("nas-docker", HealthFailed, pageNAS, "Docker on the NAS does not answer")
+		f.add(own("docker"), HealthFailed, "", "%s does not answer", words.docker)
 	}
 	for _, array := range nas.Arrays {
 		if array.Health != HealthOK {
-			f.add("nas-array:"+array.Name, array.Health, pageNASStorage, "%s %s is %s", array.Level, array.Name, array.State)
+			f.add(own("array:"+array.Name), array.Health, pageNASStorage, "%s %s is %s", array.Level, array.Name, array.State)
 		}
 	}
 	for _, disk := range nas.Disks {
 		switch {
 		case disk.Health == HealthFailed, disk.Health == HealthWarning:
-			f.add("nas-disk:"+disk.ID, disk.Health, pageNASStorage, "NAS disk %s: %s", disk.ID, strings.ToLower(disk.Note[:1])+disk.Note[1:])
+			f.add(own("disk:"+disk.ID), disk.Health, pageNASStorage, "%s %s: %s", words.disk, disk.ID, strings.ToLower(disk.Note[:1])+disk.Note[1:])
 		case disk.LifeLeft != nil && *disk.LifeLeft <= diskLifeLeft:
-			f.add("nas-disk:"+disk.ID, HealthWarning, pageNASStorage, "NAS disk %s has %.0f%% of its life left", disk.ID, *disk.LifeLeft*100)
+			f.add(own("disk:"+disk.ID), HealthWarning, pageNASStorage, "%s %s has %.0f%% of its life left", words.disk, disk.ID, *disk.LifeLeft*100)
 		}
 	}
 	for _, system := range nas.FileSystems {
-		id := "nas-files:" + system.Name
+		id := own("files:" + system.Name)
 		if level, full := f.fill(id, system.Used, system.Capacity, share(f.rules.Storage), storageFailed); level != HealthOK {
-			f.add(id, level, pageNASStorage, "NAS storage %s is %.0f%% full", system.Name, full*100).Value = full
+			f.add(id, level, pageNASStorage, "%s %s is %.0f%% full", words.storage, system.Name, full*100).Value = full
 		}
 	}
 	var failed, broken []string
@@ -636,6 +744,6 @@ func nasAttention(nas *NAS, f *finder) {
 			broken = append(broken, cmp.Or(container.Title, container.Name))
 		}
 	}
-	f.addList("nas-services", HealthFailed, pageNASSystem, "NAS service not running", failed)
-	f.addList("nas-containers", HealthWarning, pageNAS, "Container has problems", broken)
+	f.addList(own("services"), HealthFailed, pageNASSystem, words.service+" not running", failed)
+	f.addList(own("containers"), HealthWarning, "", nas.appWord()+" has problems", broken)
 }

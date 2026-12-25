@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 func connection(address, fingerprint string) Connection {
@@ -59,8 +61,8 @@ func TestClientRejectsOtherCertificates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Cluster(t.Context()); !errors.Is(err, ErrFingerprint) {
-		t.Fatalf("error = %v, want ErrFingerprint", err)
+	if _, err := client.Cluster(t.Context()); !errors.Is(err, certificate.ErrChanged) {
+		t.Fatalf("error = %v, want ErrChanged", err)
 	}
 
 	unpinned, err := New(connection(address, ""))

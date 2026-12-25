@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Mati-l33t/magirack/internal/omv"
+	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/store"
 )
 
@@ -39,17 +39,17 @@ func (b *bench) restart() {
 	b.book.now = func() time.Time { return b.now }
 }
 
-func from(source string, line omv.LogLine) omv.LogLine {
+func from(source string, line nas.LogLine) nas.LogLine {
 	line.Source = source
 	return line
 }
 
-func (b *bench) line(ago time.Duration, level int, text string) omv.LogLine {
-	return omv.LogLine{Time: b.now.Add(-ago).UnixMicro(), Level: level, Source: "kernel", Text: text}
+func (b *bench) line(ago time.Duration, level int, text string) nas.LogLine {
+	return nas.LogLine{Time: b.now.Add(-ago).UnixMicro(), Level: level, Source: "kernel", Text: text}
 }
 
-func (b *bench) receive(boot string, uptime time.Duration, lines ...omv.LogLine) bool {
-	return b.book.Receive(omv.Report{Boot: boot, Uptime: uptime.Seconds(), Log: lines})
+func (b *bench) receive(boot string, uptime time.Duration, lines ...nas.LogLine) bool {
+	return b.book.Receive(nas.Report{Boot: boot, Uptime: uptime.Seconds(), Log: lines})
 }
 
 func (b *bench) stops(want int) []Stop {
@@ -154,7 +154,7 @@ func TestLines(t *testing.T) {
 // A broken or hostile NAS must not fill the disk.
 func TestTooMuchLog(t *testing.T) {
 	b := newBench(t)
-	lines := make([]omv.LogLine, mostAtOnce+500)
+	lines := make([]nas.LogLine, mostAtOnce+500)
 	for index := range lines {
 		lines[index] = b.line(time.Duration(len(lines)-index)*time.Millisecond, 6, strings.Repeat("ä", longestText))
 	}

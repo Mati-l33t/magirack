@@ -7,7 +7,9 @@ Please do not open a public issue for security problems. Use GitHub's **private 
 ## Design summary
 
 - **Reading only:** MagiRack cannot change anything until you turn on control or the console. Both need two-factor login and use keys of their own, separate from the ones for reading.
-- **Smallest rights:** the Proxmox token has the role `PVEAuditor`. The SSH key for OpenMediaVault can start one program that only reads, and nothing else.
+- **Smallest rights:** the Proxmox token has the role `PVEAuditor`. The SSH key for Docker servers and for a NAS with OpenMediaVault, Debian or Ubuntu can start one program that only reads, and nothing else. All these servers share this key. The API key for TrueNAS belongs to a user with the role Readonly Admin. MagiRack sends it only over HTTPS, and only to a server with the certificate that you have confirmed.
+- **Start and stop over SSH:** every server gets a second key of its own. It can start one other program, which accepts only start, stop and restart of a container or virtual machine that exists.
+- **Start and stop on TrueNAS:** TrueNAS has no role for only this. The second key, for the user `magirack-control`, can also change and delete apps, containers and virtual machines, and a new app could reach your files. MagiRack uses it only to start, stop and restart. Leave this off if you do not need it.
 - **Login:** the password is stored as an Argon2id hash, and wrong attempts are slowed down. A session has two random halves, stored as hashes: a token in an `HttpOnly`, `SameSite=Strict` cookie, and a key that only the page has. Browsers send cookies to all apps on the same computer, whatever their port, so the cookie alone opens nothing. The first password can only be set with the setup code, which only somebody with access to the server can see.
 - **Secrets:** saved API tokens and SSH keys never go back to the browser. The database is readable only for the user of the service.
 - **Requests:** requests from other websites are refused. A Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff` and `Referrer-Policy: no-referrer` are always set.

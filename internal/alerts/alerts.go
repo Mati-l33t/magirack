@@ -2,6 +2,7 @@
 package alerts
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -207,10 +208,12 @@ func (w *Watch) update(known *entry, item monitor.Attention, device string, now 
 func deviceName(sample monitor.Sample, id string) string {
 	for _, host := range sample.Hosts {
 		if host.ID == id {
-			if host.Sign != "" {
-				return host.Sign
-			}
-			return host.Name
+			return cmp.Or(host.Sign, host.Name)
+		}
+	}
+	for _, server := range sample.Dockers {
+		if server.Source() == id {
+			return cmp.Or(server.Sign, server.Name)
 		}
 	}
 	return ""

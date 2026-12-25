@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 const (
@@ -73,7 +75,7 @@ func newTransport(connection Connection) (*http.Transport, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
 	if connection.Fingerprint != "" {
-		pinned, err := pinnedTLS(connection.Fingerprint)
+		pinned, err := certificate.Pin(connection.Fingerprint)
 		if err != nil {
 			return nil, err
 		}

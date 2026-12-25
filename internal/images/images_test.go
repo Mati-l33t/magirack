@@ -78,7 +78,7 @@ func TestChecker(t *testing.T) {
 	built := Image{Name: "own", Architecture: "amd64"}
 
 	// The image that is up to date comes first, and must not hide the other one.
-	checker.Track([]Image{current, old, built})
+	checker.Track("nas", []Image{current, old, built})
 	checker.check(ctx)
 	if got := checker.Find(old); got == nil || *got != (Update{ID: "new", Version: "1.1", Created: 5}) {
 		t.Fatalf("update = %+v", got)
@@ -127,7 +127,7 @@ func TestChecker(t *testing.T) {
 	if err := restarted.SetAutomatic(false); err != nil {
 		t.Fatal(err)
 	}
-	restarted.Track([]Image{old})
+	restarted.Track("nas", []Image{old})
 	restarted.Check()
 	restarted.check(ctx)
 	if source.asked != 5 || restarted.Find(old) != nil || restarted.Status().Automatic {
@@ -139,7 +139,7 @@ func TestVersionsWithoutLabels(t *testing.T) {
 	source, settings, now := &fakeRegistry{digest: "new", tags: map[string]string{"1.2.0": "new", "1.0.0": "old"}}, fakeSettings{}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, settings, &now)
 	silent := Image{Name: "owner/app", Digests: []string{"old"}}
-	checker.Track([]Image{silent})
+	checker.Track("nas", []Image{silent})
 	checker.check(context.Background())
 	if got := checker.Find(silent); checker.Version(silent) != "1.0.0" || got == nil || got.Version != "1.2.0" || got.Rebuild {
 		t.Errorf("%q, update = %+v", checker.Version(silent), got)
@@ -153,7 +153,7 @@ func TestFailedSearchIsRepeated(t *testing.T) {
 	source, now := &fakeRegistry{digest: "old", tags: map[string]string{"1.0.0": "old", "1.2.0": "other"}, broken: true}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, fakeSettings{}, &now)
 	silent := Image{Name: "owner/app", Digests: []string{"old"}}
-	checker.Track([]Image{silent})
+	checker.Track("nas", []Image{silent})
 	checker.check(context.Background())
 	if got := checker.Version(silent); got != "" {
 		t.Errorf("version = %q", got)
@@ -172,20 +172,20 @@ func TestUpdatedContainer(t *testing.T) {
 	source, now := &fakeRegistry{digest: "second"}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, fakeSettings{}, &now)
 	app := Image{Name: "owner/app", Digests: []string{"first"}, Version: "1"}
-	checker.Track([]Image{app})
+	checker.Track("nas", []Image{app})
 	checker.check(context.Background())
 	if checker.Find(app) == nil {
 		t.Fatal("there is no update")
 	}
 	source.digest, app.Digests = "third", []string{"third"}
-	checker.Track([]Image{app})
+	checker.Track("nas", []Image{app})
 	if got := checker.Find(app); got != nil {
 		t.Errorf("an older version is an update: %+v", got)
 	}
 	asked := source.asked
 	for range 3 {
 		checker.check(context.Background())
-		checker.Track([]Image{app})
+		checker.Track("nas", []Image{app})
 	}
 	if got := checker.Find(app); got != nil || source.asked != asked+1 {
 		t.Errorf("after %d more searches: %+v", source.asked-asked, got)
@@ -196,7 +196,7 @@ func TestPinnedImages(t *testing.T) {
 	source, now := &fakeRegistry{digest: "same"}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, fakeSettings{}, &now)
 	pinned := Image{Name: "owner/app:1.0.0", Digests: []string{"same"}}
-	checker.Track([]Image{pinned})
+	checker.Track("nas", []Image{pinned})
 	checker.check(context.Background())
 	if got := checker.Find(pinned); got == nil || got.Tag != "1.2.0" || got.ID != "1.2.0" {
 		t.Errorf("update = %+v", got)
@@ -206,7 +206,7 @@ func TestPinnedImages(t *testing.T) {
 func TestStatus(t *testing.T) {
 	source, now := &fakeRegistry{err: registry.ErrPrivate}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, fakeSettings{}, &now)
-	checker.Track([]Image{{Name: "owner/secret", Digests: []string{"x"}}})
+	checker.Track("nas", []Image{{Name: "owner/secret", Digests: []string{"x"}}})
 	if status := checker.Status(); len(status.Private) != 0 || status.CheckedAt != nil || status.Images != 1 {
 		t.Errorf("before: %+v", status)
 	}
@@ -237,7 +237,7 @@ func TestSlowRegistry(t *testing.T) {
 	source, now := &slowRegistry{}, time.Unix(1_800_000_000, 0)
 	checker := newChecker(t, source, fakeSettings{}, &now)
 	checker.patience = 10 * time.Millisecond
-	checker.Track([]Image{{Name: "owner/slow", Digests: []string{"x"}}})
+	checker.Track("nas", []Image{{Name: "owner/slow", Digests: []string{"x"}}})
 	for range 3 {
 		checker.check(context.Background())
 	}

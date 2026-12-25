@@ -2,12 +2,14 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 )
 
@@ -128,11 +130,12 @@ func TestNASProfiles(t *testing.T) {
 	defer database.Close()
 	item := NASItem{Kind: "container", Name: "media"}
 	profile := Profile{Name: "Films", Icon: "own", Apps: []App{{Name: "Films", URL: "https://films.example.org", Icon: "linked"}}}
-	if err := database.SaveNASProfile(item, profile); err != nil {
+	elsewhere, another := NASItem{Server: 1, Kind: "container", Name: "media"}, Profile{Name: "Series"}
+	if err := errors.Join(database.SaveNASProfile(item, profile), database.SaveNASProfile(elsewhere, another)); err != nil {
 		t.Fatal(err)
 	}
 	profiles, err := database.NASProfiles()
-	if err != nil || !reflect.DeepEqual(profiles, map[NASItem]Profile{item: profile}) {
+	if err != nil || !reflect.DeepEqual(profiles, map[NASItem]Profile{item: profile, elsewhere: another}) {
 		t.Errorf("got %+v, %v", profiles, err)
 	}
 	for _, id := range []string{"own", "linked", "unused"} {
@@ -151,8 +154,36 @@ func TestNASProfiles(t *testing.T) {
 	if err := database.SaveNASProfile(item, Profile{}); err != nil {
 		t.Fatal(err)
 	}
-	if profiles, err := database.NASProfiles(); err != nil || len(profiles) > 0 {
+	if profiles, err := database.NASProfiles(); err != nil || len(profiles) != 1 {
 		t.Errorf("after the reset: %+v, %v", profiles, err)
+	}
+}
+
+func TestDockerServers(t *testing.T) {
+	database := open(t, t.TempDir())
+	first := linuxnas.Connection{Addresses: []string{"192.0.2.7:22"}, HostKey: "a"}
+	second := linuxnas.Connection{Addresses: []string{"192.0.2.8:22"}, HostKey: "b"}
+	for want, connection := range []linuxnas.Connection{first, second} {
+		if id, err := database.ConnectDocker(connection); err != nil || id != want+1 {
+			t.Errorf("number = %d (%v), want %d", id, err, want+1)
+		}
+	}
+	if err := errors.Join(database.SaveDockerControl(1, "one", true), database.SaveDockerControl(2, "two", false), database.DisconnectDocker(1)); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing may be allowed on a server that is gone.
+	if err := database.SaveDockerControl(1, "late", true); err != nil {
+		t.Fatal(err)
+	}
+	if servers, err := database.DockerServers(); err != nil || !reflect.DeepEqual(servers, []DockerServer{{2, second, "two", false}}) {
+		t.Errorf("servers = %+v, %v", servers, err)
+	}
+	first.Addresses = []string{"192.0.2.9:22"}
+	if id, err := database.ConnectDocker(first); err != nil || id != 1 {
+		t.Errorf("number of a known server = %d, %v", id, err)
+	}
+	if servers, err := database.DockerServers(); err != nil || !reflect.DeepEqual(servers[0], DockerServer{ID: 1, Connection: first}) {
+		t.Errorf("servers = %+v, %v", servers, err)
 	}
 }
 

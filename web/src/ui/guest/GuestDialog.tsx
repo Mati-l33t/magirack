@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import type { KeyboardEvent } from 'react'
 import { isDemo } from '../../data/source'
 import type { Guest } from '../../data/types'
 import { useApp } from '../../state/app'
@@ -11,6 +10,7 @@ import { AppLinks } from '../AppIcon'
 import { CloseIcon, EditIcon } from '../icons'
 import { PowerControls, PowerOff, PowerProblem } from '../PowerControls'
 import { Window } from '../Window'
+import { WindowTabs } from '../WindowTabs'
 import { GuestEditor } from './GuestEditor'
 import { GuestLogs } from './GuestLogs'
 import { GuestOverview } from './GuestOverview'
@@ -34,15 +34,6 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
   const { control, problem } = useHost()
   const status = problem ? problem.title : pending ? PENDING_LABEL[pending] : guest.running ? 'Running' : 'Stopped'
   const state = problem ? 'stopped' : pending ? 'pending' : guest.running ? 'running' : 'stopped'
-
-  const switchTab = (event: KeyboardEvent) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
-    if (!step) return
-    const index = TABS.findIndex(({ id }) => id === tab)
-    const next = TABS[(index + step + TABS.length) % TABS.length].id
-    setTab(next)
-    document.getElementById(`tab-${next}`)?.focus()
-  }
 
   const cancel = () => {
     if (editing) setEditing(false)
@@ -83,23 +74,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
           ) : (
             <PowerOff section="proxmox" />
           )}
-          <div className="tabs" role="tablist" aria-label={guest.name} onKeyDown={switchTab}>
-            {TABS.map(({ id, name }) => (
-              <button
-                key={id}
-                id={`tab-${id}`}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls="guest-tab-panel"
-                tabIndex={tab === id ? 0 : -1}
-                onClick={() => setTab(id)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-          <div id="guest-tab-panel" className="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          <WindowTabs label={guest.name} tabs={TABS} tab={tab} onTab={setTab}>
             {tab === 'overview' && <GuestOverview guest={guest} />}
             {tab === 'logs' && <GuestLogs guest={guest} />}
             {tab === 'console' && (
@@ -107,7 +82,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
                 <GuestConsole key={String(guest.running)} guest={guest} wide={wide} onWide={setWide} />
               </Suspense>
             )}
-          </div>
+          </WindowTabs>
         </>
       )}
       {isDemo && <footer>Demo data. Actions here do not reach a real server.</footer>}

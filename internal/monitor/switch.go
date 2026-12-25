@@ -233,6 +233,9 @@ func rackDevices(sample Sample) []rackDevice {
 	if sample.NAS != nil {
 		devices = append(devices, rackDevice{"nas", sample.NAS.Name, sample.NAS.address, pageNAS})
 	}
+	for _, server := range sample.Dockers {
+		devices = append(devices, rackDevice{server.Source(), server.Name, server.address, server.page()})
+	}
 	if sample.Firewall != nil {
 		devices = append(devices, rackDevice{"firewall", sample.Firewall.Name, sample.Firewall.address, ""})
 	}

@@ -156,6 +156,24 @@ var migrations = []string{
 	// Sessions from before have no key, so everybody signs in once more.
 	`DELETE FROM sessions;
 	ALTER TABLE sessions ADD COLUMN key_hash BLOB NOT NULL DEFAULT x'';`,
+	// The NAS has the number 0 among the servers with containers.
+	`CREATE TABLE docker_servers (
+		id INTEGER PRIMARY KEY,
+		identity TEXT NOT NULL UNIQUE,
+		connection TEXT,
+		control_key TEXT NOT NULL DEFAULT '',
+		control INTEGER NOT NULL DEFAULT 0
+	) STRICT;
+	ALTER TABLE nas_profiles RENAME TO old_nas_profiles;
+	CREATE TABLE nas_profiles (
+		server_id INTEGER NOT NULL,
+		kind TEXT NOT NULL,
+		name TEXT NOT NULL,
+		profile TEXT NOT NULL,
+		PRIMARY KEY (server_id, kind, name)
+	) STRICT, WITHOUT ROWID;
+	INSERT INTO nas_profiles SELECT 0, kind, name, profile FROM old_nas_profiles;
+	DROP TABLE old_nas_profiles;`,
 }
 
 var ErrAccountExists = errors.New("the account already exists")

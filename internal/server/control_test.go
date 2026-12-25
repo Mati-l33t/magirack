@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Mati-l33t/magirack/internal/proxmox"
+	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
 // authenticator returns the code that an authenticator app would show.
@@ -122,7 +122,7 @@ func TestGuestControl(t *testing.T) {
 	app.expect(http.StatusNotFound, app.send("PUT", "/api/proxmox/1/control", enable))
 
 	form := fmt.Sprintf(`{"address":%q,"tokenId":"magirack@pve!monitor","secret":"other","fingerprint":%q}`,
-		server.URL, proxmox.Fingerprint(server.Certificate()))
+		server.URL, certificate.Fingerprint(server.Certificate()))
 	app.expect(http.StatusNoContent, app.send("POST", "/api/proxmox", form))
 	app.expect(http.StatusConflict, app.send("PUT", "/api/proxmox/1/control", enable))
 	app.expect(http.StatusConflict, power("stop"))

@@ -2,7 +2,7 @@
 """Starts, stops or restarts one Docker container or virtual machine for MagiRack.
 
 It reads one line of JSON, for example
-{"kind": "container", "name": "web", "action": "restart"}, answers with one
+{"kind": "container", "name": "web", "action": "reboot"}, answers with one
 line and ends. Everything that is not in the lists below is refused.
 """
 
@@ -46,7 +46,8 @@ def container(name, action):
     if not os.path.exists(DOCKER):
         raise Refused("Docker is not running")
     for entry in docker("GET", "/containers/json?all=1"):
-        if entry["Names"][0].lstrip("/") == name:
+        # A container that is being removed can have no name.
+        if name in [known.lstrip("/") for known in entry["Names"][:1]]:
             docker("POST", "/containers/%s/%s" % (entry["Id"], CONTAINER[action]))
             return
     raise Refused("There is no container with this name")

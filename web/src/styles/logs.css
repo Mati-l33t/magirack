@@ -1,6 +1,7 @@
 /* Logs of the NAS and the firewall */
 
-.page-body:has(.log-view) {
+.page-body:has(.log-view),
+.tab-panel:has(.log-view) {
   container-type: size;
 }
 

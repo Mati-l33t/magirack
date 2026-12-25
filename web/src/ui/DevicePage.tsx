@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
-import type { NeighbourId } from '../data/types'
+import type { NeighbourId, Problem } from '../data/types'
 import { useApp } from '../state/app'
 import type { DeviceId } from '../state/app'
 import { titleOf, useOpenedHost } from '../state/hosts'
-import { isServer, leaveDevice, openSection, openSettings, serverDevice } from '../state/route'
+import { dockerTitle, findDocker, systemOf, useNasSystem } from '../state/nas'
+import { dockerDevice, isDocker, isServer, leaveDevice, openSection, openSettings, serverDevice } from '../state/route'
 import type { SettingsSection } from '../state/route'
 import { useTelemetry } from '../state/telemetry'
 import { DeviceIcon } from './DeviceIcon'
 import { weekday } from './format'
 import { BackIcon, ExpandIcon, ShrinkIcon } from './icons'
 import { MarkedNav } from './MarkedNav'
+import { DockerPage } from './pages/DockerPage'
 import { FirewallPage } from './pages/FirewallPage'
 import { NasPage } from './pages/NasPage'
 import { ServerPage } from './pages/ServerPage'
@@ -24,8 +26,9 @@ interface Page {
 }
 
 const SERVER_PAGE: Page = { title: 'Proxmox server', settings: 'proxmox', body: ServerPage }
+const DOCKER_PAGE: Page = { title: 'Docker server', settings: 'docker', body: DockerPage }
 const PAGES: Record<NeighbourId, Page> = {
-  nas: { title: 'OpenMediaVault', settings: 'openmediavault', body: NasPage },
+  nas: { title: 'NAS', settings: 'nas', body: NasPage },
   firewall: { title: 'pfSense', settings: 'pfsense', body: FirewallPage },
   switch: { title: 'Network switch', settings: 'switch', body: SwitchPage },
   ups: { title: 'Battery backup', settings: 'ups', body: UpsPage },
@@ -39,19 +42,19 @@ const showButton = (button: HTMLElement | null) => {
 /** Leads from one server to the same page of the next. */
 function Servers({ selected }: { selected: DeviceId }) {
   const section = useApp((state) => state.section)
-  const hosts = useTelemetry((state) => state.current.hosts)
-  if (hosts.length < 2) return null
+  const current = useTelemetry((state) => state.current)
+  const servers: { id: DeviceId; name: string; problem: Problem | null }[] = isDocker(selected)
+    ? current.dockers.map((docker) => ({ id: dockerDevice(docker.id), name: dockerTitle(current, docker), problem: docker.problem }))
+    : current.hosts.map((host) => ({ id: serverDevice(host.id), name: titleOf(host), problem: host.problem }))
+  if (servers.length < 2) return null
   return (
     <MarkedNav className="servers" label="Servers">
-      {hosts.map((host) => {
-        const id = serverDevice(host.id)
-        return (
-          <button key={id} type="button" ref={id === selected ? showButton : undefined} aria-current={id === selected} onClick={() => openSection(id, section)}>
-            {titleOf(host)}
-            {host.problem && <span className="dot" role="img" aria-label="No answer" />}
-          </button>
-        )
-      })}
+      {servers.map(({ id, name, problem }) => (
+        <button key={id} type="button" ref={id === selected ? showButton : undefined} aria-current={id === selected} onClick={() => openSection(id, section)}>
+          {name}
+          {problem && <span className="dot" role="img" aria-label="No answer" />}
+        </button>
+      ))}
     </MarkedNav>
   )
 }
@@ -83,12 +86,15 @@ function NotConnected({ title, settings }: { title: string; settings: SettingsSe
 export function DevicePage() {
   const { selected, fullscreen, setFullscreen } = useApp()
   const host = useOpenedHost()
-  const neighbour = useTelemetry(({ current }) => (selected && !isServer(selected) ? current[selected] : null))
+  const docker = useTelemetry(({ current }) => (selected && isDocker(selected) ? findDocker(current, selected) : undefined))
+  const neighbour = useTelemetry(({ current }) => (selected && !isServer(selected) && !isDocker(selected) ? current[selected] : null))
   const ready = useTelemetry((state) => state.ready)
   const lost = useTelemetry((state) => state.problem !== null)
+  const nasSystem = useNasSystem()
   const empty = useTelemetry((state) => Boolean(state.problem?.setup))
-  const source = host ?? neighbour
-  const name = host ? [host.name, host.cluster && `cluster ${host.cluster}`].filter(Boolean).join(' · ') : neighbour?.name
+  const source = host ?? docker ?? neighbour
+  const places = host ? [host.name, host.cluster && `cluster ${host.cluster}`] : docker ? [docker.name, docker.name && systemOf(docker)] : [neighbour?.name]
+  const name = places.filter(Boolean).join(' · ')
 
   useEffect(() => {
     if (!selected) return
@@ -103,7 +109,8 @@ export function DevicePage() {
   }, [selected, fullscreen, setFullscreen])
 
   if (!selected) return null
-  const { title, settings, body: Body } = isServer(selected) ? SERVER_PAGE : PAGES[selected]
+  const { title: usual, settings, body: Body } = isServer(selected) ? SERVER_PAGE : isDocker(selected) ? DOCKER_PAGE : PAGES[selected]
+  const title = selected === 'nas' ? nasSystem : usual
   const resize = fullscreen ? 'Show the rack' : 'Full screen'
   return (
     <article key={selected} className="page glass" data-fullscreen={fullscreen} aria-label={title}>
@@ -124,7 +131,7 @@ export function DevicePage() {
       </header>
       {!ready && !empty && <p className="page-body empty">Waiting for data</p>}
       <PastNote />
-      {ready && isServer(selected) && <Servers selected={selected} />}
+      {ready && (isServer(selected) || isDocker(selected)) && <Servers selected={selected} />}
       {ready && source && <Body />}
       {(ready || empty) && !source && <NotConnected title={title} settings={settings} />}
     </article>

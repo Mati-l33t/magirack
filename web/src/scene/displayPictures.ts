@@ -1,6 +1,6 @@
-import type { HostStatus, ServerId, Telemetry } from '../data/types'
-import { findHost } from '../state/hosts'
-import { serverOf } from '../state/route'
+import type { HostStatus, Telemetry } from '../data/types'
+import { findComputer } from '../state/computers'
+import type { ComputerId } from '../state/computers'
 
 /** Draws the content of a small display. The colour is already set. */
 export type DrawDisplay = (context: CanvasRenderingContext2D, width: number, height: number, history: Telemetry[]) => void
@@ -9,9 +9,9 @@ const font = (size: number, weight = 600) => `${weight} ${size}px 'Inter Tight V
 const BARS = 16
 
 /** Processor load of a server with its last minutes, temperature and power. */
-export const drawServer = (id: ServerId): DrawDisplay => (context, width, height, history) => {
+export const drawServer = (id: ComputerId): DrawDisplay => (context, width, height, history) => {
   const read = (sample?: Telemetry): HostStatus | undefined => {
-    const host = sample && findHost(sample, serverOf(id))
+    const host = sample && findComputer(sample, id)
     return host && !host.problem ? host : undefined
   }
   const host = read(history.at(-1))

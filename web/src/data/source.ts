@@ -9,6 +9,7 @@ import type {
   ConnectionInfo,
   ControlInfo,
   FirewallTopic,
+  DockerInfo,
   GuestDetails,
   GuestTask,
   HistoryPoint,
@@ -40,13 +41,14 @@ import type {
   Telemetry,
   Update,
   UpsInfo,
+  TrueNasForm,
 } from './types'
 
 /**
  * What the owner can allow: start and stop guests or open their consoles, for one Proxmox connection,
  * or start and stop things on the NAS.
  */
-export type Permission = { of: 'guests' | 'consoles'; connection: number } | { of: 'nas' }
+export type Permission = { of: 'guests' | 'consoles' | 'docker'; connection: number } | { of: 'nas' | 'truenas' }
 
 /** Devices that are read over SNMP. */
 export type NetworkDevice = 'firewall' | 'switch'
@@ -113,9 +115,12 @@ export interface Source {
   nas: () => Promise<NasInfo>
   /** The newest matching lines, the oldest of them first. */
   nasLog: (query: LogQuery) => Promise<LogLine[]>
+  /** What an app on the NAS wrote lately. */
+  nasAppLog: (app: string, query: LogQuery) => Promise<LogLine[]>
   /** Latest first. */
   nasStops: () => Promise<NasStop[]>
   connectNas: (code: string) => Promise<void>
+  connectTrueNas: (form: TrueNasForm) => Promise<void>
   disconnectNas: () => Promise<void>
   snmp: (device: NetworkDevice) => Promise<SnmpInfo>
   /** How to install the program on the firewall. An empty address lets the server choose one. */
@@ -136,11 +141,14 @@ export interface Source {
   disconnectSnmp: (device: NetworkDevice) => Promise<void>
   /** Ends when Proxmox has finished the task, and fails with its reason. */
   powerGuest: (host: string, guest: string, action: PowerAction) => Promise<void>
+  dockers: () => Promise<DockerInfo>
+  connectDocker: (code: string) => Promise<void>
+  disconnectDocker: (id: number) => Promise<void>
   powerNasItem: (item: NasItem, action: PowerAction) => Promise<void>
   /** Address of the connection to the console of a guest. */
   openConsole: (guest: string) => WebSocket
   control: (permission: Permission) => Promise<ControlInfo>
-  /** Proxmox needs the code of another token. */
+  /** Proxmox and TrueNAS need the code of another key. */
   enableControl: (permission: Permission, code: string) => Promise<void>
   disableControl: (permission: Permission) => Promise<void>
 }

@@ -9,7 +9,7 @@
 
 <p align="center">
   Your homelab as a live 3D server rack, by <strong><a href="https://magicbymati.dev/">MagicByMati</a></strong>.<br />
-  Proxmox VE, OpenMediaVault, pfSense, your switch and your UPS in one place, on your own server.
+  Proxmox VE, your NAS, your Docker servers, pfSense, your switch and your UPS in one place, on your own server.
 </p>
 
 <p align="center">
@@ -28,7 +28,9 @@ The lamps, displays and cables of the rack show what your real devices are doing
 
 **Your devices**
 - **Proxmox VE:** servers and clusters, VMs and LXCs, storage, backups, tasks, updates, logs and temperatures.
-- **OpenMediaVault:** disks and their health, RAID, file systems, Docker containers with their versions and updates, virtual machines and logs.
+- **OpenMediaVault, Debian or Ubuntu as a NAS:** disks and their health, RAID, ZFS, file systems, Docker containers with their versions and updates, virtual machines, services and logs.
+- **TrueNAS (beta):** pools, disks, apps with their updates and logs, containers, virtual machines, services, and who changed what.
+- **Docker servers:** as many as you have, each with its own place in the rack. Containers with their load, health, versions and updates, also those that you manage with Portainer, Dockge or Compose. Needs Debian or Ubuntu.
 - **pfSense:** traffic, gateways, connections, VPN, dynamic DNS, devices in the network and the firewall log.
 - **Network switch:** every port with its speed and traffic, for switches with SNMP.
 - **UPS:** charge, runtime, load and power cuts, for every UPS that works with NUT.
@@ -40,7 +42,7 @@ The lamps, displays and cables of the rack show what your real devices are doing
 **Every day**
 - **Alerts** on your phone or in your chat: ntfy, Telegram, Discord, Gotify or a webhook.
 - **History** of up to two years, small enough for an LXC with a few gigabytes. Go back in time and see the rack as it was.
-- **Start, stop, restart and console** for VMs, LXCs and Docker containers. This is off until you turn it on.
+- **Start, stop, restart and console** for VMs, LXCs, Docker containers and TrueNAS apps. This is off until you turn it on.
 - **Overview page** for a display on the wall.
 - **Dark and light**, for PC, tablet and phone. It can be installed as an app, and devices without 3D get a fast view.
 
@@ -106,7 +108,8 @@ Open **Settings** in MagiRack. Every device has a page with short steps and comm
 | Device | How MagiRack reads it |
 | --- | --- |
 | Proxmox VE | API token with the role `PVEAuditor`, which can only read |
-| OpenMediaVault | SSH key that can start one read-only program and nothing else |
+| OpenMediaVault, Debian, Ubuntu, Docker servers | SSH key that can start one read-only program and nothing else |
+| TrueNAS 25.10 or newer (beta) | API key of a user with the role Readonly Admin, only over HTTPS |
 | pfSense | SNMP, and a small program for logs, VPN and connections if you want them |
 | Switch | SNMP version 2c |
 | UPS | NUT (Network UPS Tools), on any computer in your network |
@@ -191,7 +194,7 @@ go test ./...
 - The fonts are Inter Tight and Geist Mono, both under the SIL Open Font License 1.1.
 - `magirack licenses` prints the licenses of all software in the program. They are also in [web/public/licenses.txt](web/public/licenses.txt).
 
-Proxmox, OpenMediaVault, pfSense and the other names belong to their owners. MagiRack is an independent project and not connected with them.
+Proxmox, OpenMediaVault, TrueNAS, pfSense and the other names belong to their owners. MagiRack is an independent project and not connected with them.
 
 ## License
 

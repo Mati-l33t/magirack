@@ -124,11 +124,13 @@ type Checker struct {
 	busy  bool
 	// used holds the images of all containers. Those with the same name can still differ.
 	used map[string][]Image
+	// servers holds the same images by the server that they are on.
+	servers map[string][]Image
 }
 
 func NewChecker(source Registry, settings Settings, log *slog.Logger) (*Checker, error) {
 	checker := &Checker{
-		registry: source, settings: settings, log: log, now: time.Now, patience: checkTimeout, wake: make(chan struct{}, 1), used: map[string][]Image{},
+		registry: source, settings: settings, log: log, now: time.Now, patience: checkTimeout, wake: make(chan struct{}, 1), used: map[string][]Image{}, servers: map[string][]Image{},
 	}
 	if _, err := settings.Setting(setting, &checker.state); err != nil {
 		return nil, err
@@ -166,13 +168,18 @@ func (c *Checker) Close() {
 	c.done.Wait()
 }
 
-// Track takes the images that are in use now.
-func (c *Checker) Track(list []Image) {
+// Track takes the images that are in use on a server now.
+func (c *Checker) Track(server string, list []Image) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.servers[server] = list
 	clear(c.used)
+	var all []Image
+	for _, name := range slices.Sorted(maps.Keys(c.servers)) {
+		all = append(all, c.servers[name]...)
+	}
 	added := false
-	for _, image := range list {
+	for _, image := range all {
 		if _, valid := registry.Parse(image.Name); !valid || len(image.Digests) == 0 {
 			continue
 		}

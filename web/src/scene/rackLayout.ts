@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
 import type { DeviceId, NeighbourId } from '../data/types'
 import { useApp } from '../state/app'
-import { useServers } from '../state/hosts'
-import { isServer } from '../state/route'
+import { isComputer, useComputers } from '../state/computers'
 import layout from './layout.json'
 
 const UNIT = layout.rackUnit
@@ -63,10 +62,10 @@ export function planRack(servers: DeviceId[], has: Present): RackPlan {
 }
 
 export function useRackPlan() {
-  const servers = useServers()
+  const servers = useComputers()
   const present = useApp((state) => state.integrations)
   return useMemo(() => planRack(servers, present), [servers, present])
 }
 
 /** Measures of a device. */
-export const sizeOf = (id: DeviceId) => layout[isServer(id) ? 'server' : id]
+export const sizeOf = (id: DeviceId) => layout[isComputer(id) ? 'server' : id]

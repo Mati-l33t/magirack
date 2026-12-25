@@ -1,18 +1,19 @@
-package omv
+package linuxnas
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Mati-l33t/magirack/internal/linuxnas/linuxnastest"
+	"github.com/Mati-l33t/magirack/internal/nas"
 )
 
 func newSigner(t *testing.T) (string, ssh.Signer) {
@@ -29,7 +30,7 @@ func newSigner(t *testing.T) (string, ssh.Signer) {
 }
 
 func authorized(signer ssh.Signer) string {
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	return linuxnastest.Authorized(signer.PublicKey())
 }
 
 func always(output string) func(string) string {
@@ -39,55 +40,12 @@ func always(output string) func(string) string {
 // startServer accepts one key of one account and answers every command.
 func startServer(t *testing.T, host ssh.Signer, user string, allowed ssh.PublicKey, answer func(input string) string) string {
 	t.Helper()
-	config := &ssh.ServerConfig{
-		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if meta.User() != user || string(key.Marshal()) != string(allowed.Marshal()) {
-				return nil, errors.New("unknown key")
-			}
-			return nil, nil
-		},
+	server := linuxnastest.Server{
+		Host:    host,
+		Accepts: func(account, key string) bool { return account == user && key == linuxnastest.Authorized(allowed) },
+		Answer:  func(_, input string) string { return answer(input) },
 	}
-	config.AddHostKey(host)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			wire, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go serve(wire, config, answer)
-		}
-	}()
-	return listener.Addr().String()
-}
-
-func serve(wire net.Conn, config *ssh.ServerConfig, answer func(input string) string) {
-	defer wire.Close()
-	_, channels, requests, err := ssh.NewServerConn(wire, config)
-	if err != nil {
-		return
-	}
-	go ssh.DiscardRequests(requests)
-	for request := range channels {
-		channel, requests, err := request.Accept()
-		if err != nil {
-			return
-		}
-		go func() {
-			for request := range requests {
-				request.Reply(request.Type == "exec", nil)
-				if request.Type == "exec" {
-					input, _ := bufio.NewReader(channel).ReadString('\n')
-					io.WriteString(channel, answer(input))
-					channel.Close()
-				}
-			}
-		}()
-	}
+	return server.Start(t, "127.0.0.1")
 }
 
 func TestWatch(t *testing.T) {
@@ -100,17 +58,28 @@ func TestWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reports []Report
-	err = client.Watch(t.Context(), func(from string, report Report) {
+	address = startServer(t, host, reportUser, own.PublicKey(), always(`{"system":"Debian","program":`+strconv.Itoa(Program)+"}\n"))
+	current, err := New(Connection{Addresses: []string{address}, HostKey: authorized(host)}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Watch(t.Context(), func(_ string, report nas.Report) {
+		if report.System != "Debian" || report.Outdated {
+			t.Errorf("report = %+v", report)
+		}
+	})
+
+	var reports []nas.Report
+	err = client.Watch(t.Context(), func(from string, report nas.Report) {
 		if from != "127.0.0.1" {
 			t.Errorf("address = %q", from)
 		}
 		reports = append(reports, report)
 	})
-	if !errors.Is(err, ErrReport) {
+	if !errors.Is(err, nas.ErrReport) {
 		t.Errorf("error = %v, want ErrReport when the script stops", err)
 	}
-	if len(reports) != 2 || reports[0].Name != "nas" || *reports[0].CPU != 0.5 || reports[1].CPU != nil ||
+	if len(reports) != 2 || !reports[0].Outdated || reports[0].System != nas.OpenMediaVault || reports[0].Name != "nas" || *reports[0].CPU != 0.5 || reports[1].CPU != nil ||
 		reports[1].Log[0].Text != "odd" || reports[1].Disks[0].Size > 1e18 {
 		t.Errorf("reports = %+v", reports)
 	}
@@ -126,9 +95,9 @@ func TestWatchRefuses(t *testing.T) {
 		key        string
 		want       error
 	}{
-		"another server": {Connection{[]string{address}, authorized(otherSigner)}, key, ErrHostKey},
-		"another key":    {Connection{[]string{address}, authorized(host)}, other, ErrUnauthorized},
-		"no server":      {Connection{[]string{"127.0.0.1:1"}, authorized(host)}, key, ErrUnreachable},
+		"another server": {Connection{[]string{address}, authorized(otherSigner)}, key, nas.ErrIdentity},
+		"another key":    {Connection{[]string{address}, authorized(host)}, other, nas.ErrUnauthorized},
+		"no server":      {Connection{[]string{"127.0.0.1:1"}, authorized(host)}, key, nas.ErrUnreachable},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

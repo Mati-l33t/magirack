@@ -8,11 +8,13 @@ type GuestKey struct {
 	Server, Guest int
 }
 
-// NASItem names a container or a virtual machine of the NAS. Docker gives a
-// container a new ID with every update, but its name stays.
+// NASItem names a container or a virtual machine of the NAS or of a Docker
+// server. Docker gives a container a new ID with every update, but its name stays.
 type NASItem struct {
-	Kind string `json:"kind"`
-	Name string `json:"name"`
+	// Server is the number of the Docker server, or zero for the NAS.
+	Server int    `json:"server"`
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
 }
 
 // Profile is what the owner added to a guest, or to a container or machine of the NAS.
@@ -73,7 +75,7 @@ func (s *Store) SaveProfile(key GuestKey, profile Profile) error {
 }
 
 func (s *Store) NASProfiles() (map[NASItem]Profile, error) {
-	rows, err := s.db.Query("SELECT kind, name, profile FROM nas_profiles")
+	rows, err := s.db.Query("SELECT server_id, kind, name, profile FROM nas_profiles")
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +84,7 @@ func (s *Store) NASProfiles() (map[NASItem]Profile, error) {
 	for rows.Next() {
 		var item NASItem
 		var encoded string
-		if err := rows.Scan(&item.Kind, &item.Name, &encoded); err != nil {
+		if err := rows.Scan(&item.Server, &item.Kind, &item.Name, &encoded); err != nil {
 			return nil, err
 		}
 		var profile Profile
@@ -97,13 +99,13 @@ func (s *Store) NASProfiles() (map[NASItem]Profile, error) {
 // SaveNASProfile removes the entry when nothing is customized.
 func (s *Store) SaveNASProfile(item NASItem, profile Profile) error {
 	if profile.empty() {
-		_, err := s.db.Exec("DELETE FROM nas_profiles WHERE kind = ? AND name = ?", item.Kind, item.Name)
+		_, err := s.db.Exec("DELETE FROM nas_profiles WHERE server_id = ? AND kind = ? AND name = ?", item.Server, item.Kind, item.Name)
 		return err
 	}
 	encoded, err := json.Marshal(profile)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec("INSERT OR REPLACE INTO nas_profiles VALUES (?, ?, ?)", item.Kind, item.Name, string(encoded))
+	_, err = s.db.Exec("INSERT OR REPLACE INTO nas_profiles VALUES (?, ?, ?, ?)", item.Server, item.Kind, item.Name, string(encoded))
 	return err
 }

@@ -131,6 +131,14 @@ func measure(sample monitor.Sample) map[string]float64 {
 			values[device+"/"+name] = *value
 		}
 	}
+	noteNAS := func(device string, nas *monitor.NAS) {
+		note(device, "cpu", nas.CPU)
+		note(device, "memory", &nas.MemoryUsed)
+		note(device, "temperature", nas.Temperature)
+		note(device, "used", &nas.Used)
+		note(device, "received", nas.Received)
+		note(device, "sent", nas.Sent)
+	}
 	for _, host := range sample.Hosts {
 		note(host.ID, "power", host.Power)
 		if len(host.CPUTemperatures) > 0 {
@@ -138,12 +146,10 @@ func measure(sample monitor.Sample) map[string]float64 {
 		}
 	}
 	if nas := sample.NAS; nas != nil {
-		note(monitor.SourceNAS, "cpu", nas.CPU)
-		note(monitor.SourceNAS, "memory", &nas.MemoryUsed)
-		note(monitor.SourceNAS, "temperature", nas.Temperature)
-		note(monitor.SourceNAS, "used", &nas.Used)
-		note(monitor.SourceNAS, "received", nas.Received)
-		note(monitor.SourceNAS, "sent", nas.Sent)
+		noteNAS(monitor.SourceNAS, nas)
+	}
+	for _, server := range sample.Dockers {
+		noteNAS(server.Source(), &server.NAS)
 	}
 	if firewall := sample.Firewall; firewall != nil {
 		note(monitor.SourceFirewall, "cpu", firewall.CPU)
@@ -227,6 +233,9 @@ func (r *Recorder) Course(device, length string) ([]Point, error) {
 		return nil, ErrUnknownRange
 	}
 	known := names[device]
+	if strings.HasPrefix(device, monitor.SourceDocker) {
+		known = names[monitor.SourceNAS]
+	}
 	if known == nil {
 		known = names["host"]
 	}

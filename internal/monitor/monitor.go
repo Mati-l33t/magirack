@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Mati-l33t/magirack/internal/certificate"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 	"github.com/Mati-l33t/magirack/internal/store"
 )
@@ -319,7 +320,7 @@ func describe(err error) string {
 		return "Proxmox rejects the API token"
 	case errors.Is(err, proxmox.ErrForbidden):
 		return "The API token lacks permission"
-	case errors.Is(err, proxmox.ErrFingerprint):
+	case errors.Is(err, certificate.ErrChanged):
 		return "The certificate of Proxmox has changed"
 	case errors.As(err, &network), errors.As(err, &status) && status.Unreachable():
 		return "Proxmox does not respond"

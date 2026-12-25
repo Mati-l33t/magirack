@@ -1442,12 +1442,12 @@ code, .mono {
   max-height: calc(100dvh - 48px);
 }
 
-.guest-window[data-compact='true'] header {
+.guest-window header:has(> .app-icon) {
   align-items: center;
   gap: 8px 14px;
 }
 
-.guest-window[data-compact='true'] header > .app-icon {
+.guest-window header > .app-icon {
   width: 42px;
   height: 42px;
 }

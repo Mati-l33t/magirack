@@ -1,4 +1,4 @@
-import { useTelemetry } from '../../state/telemetry'
+import { useNas, useNasId, useNasSystem } from '../../state/nas'
 import { moment } from '../format'
 import { PageTabs } from '../PageTabs'
 import type { PageSection } from '../PageTabs'
@@ -11,12 +11,15 @@ const SECTIONS: PageSection[] = [
   { id: '', name: 'Overview', body: NasOverview },
   { id: 'disks', name: 'Storage', body: NasStorage },
   { id: 'system', name: 'System', body: NasSystem },
-  { id: 'logs', name: 'Logs', body: NasLogs },
 ]
+/** MagiRack only keeps the log of the NAS. */
+const NAS_SECTIONS: PageSection[] = [...SECTIONS, { id: 'logs', name: 'Logs', body: NasLogs }]
 
 export function NasPage() {
-  const problem = useTelemetry((state) => state.current.nas?.problem)
-  const known = useTelemetry((state) => Boolean(state.current.nas?.name))
+  const system = useNasSystem()
+  const id = useNasId()
+  const { problem, name } = useNas()
+  const known = name !== ''
   return (
     <>
       {problem && (
@@ -24,13 +27,13 @@ export function NasPage() {
           {problem.title}. {known ? `These values are from ${moment(problem.since)}.` : ''}
         </p>
       )}
-      {known && <PageTabs device="nas" label="OpenMediaVault" sections={SECTIONS} />}
-      {!known && problem && (
+      {known && <PageTabs device={id} label={system} sections={id === 'nas' ? NAS_SECTIONS : SECTIONS} />}
+      {!known && problem && id === 'nas' && (
         <div className="page-body">
           <NasLogs />
         </div>
       )}
-      {!known && !problem && <p className="page-body empty">Connecting to OpenMediaVault</p>}
+      {!known && !problem && <p className="page-body empty">Connecting to {id !== 'nas' ? 'the Docker server' : system === 'NAS' ? 'the NAS' : system}</p>}
     </>
   )
 }

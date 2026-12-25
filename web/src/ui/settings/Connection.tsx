@@ -79,6 +79,28 @@ export function CodeForm({ busy, error, onCode }: { busy: boolean; error: string
   )
 }
 
+interface CertificateQuestionProps {
+  fingerprint: string
+  busy: boolean
+  onConfirm: () => void
+  /** Where the owner finds the right fingerprint. */
+  children: ReactNode
+}
+
+/** Asks the owner to compare a certificate that nobody else has signed. */
+export function CertificateQuestion({ fingerprint, busy, onConfirm, children }: CertificateQuestionProps) {
+  return (
+    <div className="card certificate">
+      <h4>Is this your server?</h4>
+      <p>{children}</p>
+      <code>{fingerprint}</code>
+      <button type="button" className="button primary" disabled={busy} onClick={onConfirm}>
+        It matches, connect
+      </button>
+    </div>
+  )
+}
+
 interface ConnectionCardProps {
   /** Empty until the server has answered. */
   name: string

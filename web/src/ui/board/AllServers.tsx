@@ -1,10 +1,11 @@
 import { useCallback } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { EMPTY_HOST } from '../../data/empty'
-import type { NeighbourId, ServerId, Telemetry } from '../../data/types'
+import type { DockerId, NeighbourId, ServerId, Telemetry } from '../../data/types'
 import { useApp } from '../../state/app'
 import { findHost } from '../../state/hosts'
-import { isServer, serverOf } from '../../state/route'
+import { findDocker } from '../../state/nas'
+import { isDocker, isServer, serverOf } from '../../state/route'
 import { useTelemetry } from '../../state/telemetry'
 import { Facts } from '../Facts'
 import { bytes, count, megabits, percent, span, volts, watts } from '../format'
@@ -51,6 +52,26 @@ function Server({ id }: { id: ServerId }) {
   )
 }
 
+function Docker({ id }: { id: DockerId }) {
+  const docker = useTelemetry(({ current }) => findDocker(current, id))
+  const processor = useCallback((telemetry: Telemetry) => {
+    const found = findDocker(telemetry, id)
+    return found && !found.problem ? found.cpu : null
+  }, [id])
+  if (!docker) return null
+  const { id: server, containers, memoryUsed, memoryTotal, used, capacity } = docker
+  return (
+    <>
+      <LiveChart label="Processor" read={processor} format={percent} max={1} />
+      <ContainerTiles server={server} containers={containers} />
+      <div className="board-row">
+        {memoryTotal > 0 && <Meter label="Memory" value={percent(memoryUsed / memoryTotal)} ratio={memoryUsed / memoryTotal} />}
+        {capacity > 0 && <Meter label="Storage" value={percent(used / capacity)} ratio={used / capacity} limits={[0.85, 0.95]} />}
+      </div>
+    </>
+  )
+}
+
 function Nas() {
   const nas = useTelemetry((state) => state.current.nas)
   if (!nas) return null
@@ -62,7 +83,7 @@ function Nas() {
       )}
       {disks.length > 0 && <DiskTiles disks={disks} />}
       <FileSystems systems={fileSystems} disks={disks} />
-      {containers.length > 0 && <ContainerTiles containers={containers} />}
+      {containers.length > 0 && <ContainerTiles server={0} containers={containers} />}
       <LiveChart label="Network traffic" read={nasTraffic} format={megabits} />
       <div className="board-row">
         {cpu !== null && <Meter label="Processor" value={percent(cpu)} ratio={cpu} />}
@@ -153,12 +174,13 @@ function Card({ device: { id, name, summary, level, state, silent } }: { device:
   const items = useTelemetry(({ current }) => {
     const { nas } = current
     if (isServer(id)) return findHost(current, serverOf(id))?.guests.length ?? 0
+    if (isDocker(id)) return findDocker(current, id)?.containers.length ?? 0
     return id === 'nas' && nas ? nas.disks.length + nas.fileSystems.length + nas.containers.length : 0
   })
   const card = useRoom<HTMLElement>(items, ROOM)
-  const Neighbour = isServer(id) ? null : BODIES[id]
+  const Neighbour = isServer(id) || isDocker(id) ? null : BODIES[id]
   return (
-    <article ref={card} className="board-card" data-device={isServer(id) ? 'server' : id} data-silent={silent} onClick={() => select(id)}>
+    <article ref={card} className="board-card" data-device={isServer(id) ? 'server' : isDocker(id) ? 'docker' : id} data-silent={silent} onClick={() => select(id)}>
       <header>
         <h3>
           <button type="button">{name}</button>
@@ -168,14 +190,16 @@ function Card({ device: { id, name, summary, level, state, silent } }: { device:
         </span>
         <p>{summary}</p>
       </header>
-      {isServer(id) ? <Server id={id} /> : Neighbour && <Neighbour />}
+      {isServer(id) && <Server id={id} />}
+      {isDocker(id) && <Docker id={id} />}
+      {Neighbour && <Neighbour />}
     </article>
   )
 }
 
 /** One card for each device. */
 export function AllServers({ devices }: { devices: BoardDevice[] }) {
-  const several = devices.filter(({ id }) => isServer(id)).length > 1
+  const several = devices.filter(({ id }) => isServer(id) || isDocker(id)).length > 1
   return (
     <div className="board-cards" data-several={several} style={{ '--columns': columnsFor(devices.length) } as CSSProperties}>
       {devices.map((device) => (

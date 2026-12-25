@@ -10,8 +10,10 @@ type Sample struct {
 	Time float64 `json:"time"`
 	// Hosts are the Proxmox servers in the order of the rack.
 	Hosts []Host `json:"hosts"`
-	// NAS is nil when no OpenMediaVault server is connected.
+	// NAS is nil when no NAS is connected.
 	NAS *NAS `json:"nas"`
+	// Dockers are the servers with containers next to the NAS, in the order of the rack.
+	Dockers []Docker `json:"dockers"`
 	// Firewall is nil when no pfSense is connected.
 	Firewall *Firewall `json:"firewall"`
 	// Switch is nil when no network switch is connected.
@@ -178,7 +180,7 @@ func (g *Guest) customize(profile store.Profile) {
 // Attention is something the owner should look at.
 type Attention struct {
 	ID string `json:"id"`
-	// Host is the ID of the server that it is about, or empty.
+	// Host is the ID of the Proxmox server or the source of the Docker server that it is about, or empty.
 	Host  string `json:"host"`
 	Level Health `json:"level"`
 	Title string `json:"title"`

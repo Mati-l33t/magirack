@@ -1,4 +1,4 @@
-import type { ServerId } from '../data/types'
+import type { ComputerId } from '../state/computers'
 import { hang, looseness } from './hang'
 import layout from './layout.json'
 import type { Position } from './parts'
@@ -205,7 +205,7 @@ export interface PowerCord {
 }
 
 /** Cords from the devices to the nearest free outlets of the strip. */
-export function powerCords({ units, heights }: Pick<RackPlan, 'units' | 'heights'>, servers: ServerId[], has: Present): PowerCord[] {
+export function powerCords({ units, heights }: Pick<RackPlan, 'units' | 'heights'>, servers: ComputerId[], has: Present): PowerCord[] {
   const devices = [
     { ...layout.console, height: heights.console },
     ...(has.switch ? [{ ...switchSpec, height: heights.switch }] : []),

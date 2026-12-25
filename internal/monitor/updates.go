@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"net/url"
 
-	"github.com/Mati-l33t/magirack/internal/omv"
+	"github.com/Mati-l33t/magirack/internal/nas"
 )
 
 // AppUpdate is an app that has a newer version.
@@ -24,17 +24,25 @@ type AppUpdate struct {
 // only built once more is left out, and so is one whose version is still looked up.
 func (s Sample) AppUpdates() []AppUpdate {
 	var list []AppUpdate
-	if s.NAS == nil {
-		return list
+	if s.NAS != nil {
+		list = appUpdates(SourceNAS, pageNAS, s.NAS.Containers)
 	}
-	for _, container := range s.NAS.Containers {
+	for _, server := range s.Dockers {
+		list = append(list, appUpdates(server.Source(), server.page(), server.Containers)...)
+	}
+	return list
+}
+
+func appUpdates(source, server string, containers []Container) []AppUpdate {
+	var list []AppUpdate
+	for _, container := range containers {
 		update := container.Update
 		if update == nil || update.Rebuild || update.Pending {
 			continue
 		}
-		page := pageNAS + "/" + omv.KindContainer + "/" + url.PathEscape(container.Name)
+		page := server + "/" + nas.KindContainer + "/" + url.PathEscape(container.Name)
 		list = append(list, AppUpdate{
-			Key: SourceNAS + "/" + container.Name, ID: update.ID, App: cmp.Or(container.Title, container.Name),
+			Key: source + "/" + container.Name, ID: update.ID, App: cmp.Or(container.Title, container.Name),
 			From: container.Version, To: update.Version, Page: page,
 		})
 	}

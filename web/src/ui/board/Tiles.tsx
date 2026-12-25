@@ -108,9 +108,10 @@ export function FileSystems({ systems, disks }: { systems: FileSystem[]; disks: 
   )
 }
 
-export function ContainerTiles({ containers }: { containers: Container[] }) {
+/** Containers of the NAS, or of the Docker server with this number. There they count as much as the VMs of Proxmox. */
+export function ContainerTiles({ server, containers }: { server: number; containers: Container[] }) {
   return (
-    <Tiles kind="containers">
+    <Tiles kind={server === 0 ? 'containers' : 'guests'}>
       {containers.map((container) => ({ ...container, shown: nameOf(container) })).map(({ id, name, shown, running, health, cpu }) => (
         <li key={id}>
           <button
@@ -122,7 +123,7 @@ export function ContainerTiles({ containers }: { containers: Container[] }) {
             style={{ '--load': Math.min(1, cpu ?? 0) } as CSSProperties}
             onClick={(event) => {
               event.stopPropagation()
-              openNasItem({ kind: 'container', name })
+              openNasItem({ server, kind: 'container', name })
             }}
           >
             <span>{shown}</span>

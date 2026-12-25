@@ -1,8 +1,9 @@
 import { EMPTY_HOST } from '../../data/empty'
-import type { Attention, DeviceId, Guest, NeighbourId, ServerId, SwitchPort, Telemetry } from '../../data/types'
+import type { Attention, DeviceId, DockerId, Guest, NeighbourId, ServerId, SwitchPort, Telemetry } from '../../data/types'
 import { useApp } from '../../state/app'
 import { findHost, problemOf, useServers } from '../../state/hosts'
-import { deviceOfPage, isServer, serverOf } from '../../state/route'
+import { findDocker, systemOf, useDockers } from '../../state/nas'
+import { deviceOfPage, isDocker, isServer, serverOf } from '../../state/route'
 import { signOf } from '../../state/signs'
 import { useTelemetry } from '../../state/telemetry'
 import { useAttention } from '../../state/useAttention'
@@ -91,6 +92,26 @@ function readNas({ nas }: Telemetry): Reading {
   }
 }
 
+function readDocker(telemetry: Telemetry, id: DockerId): Reading {
+  const docker = findDocker(telemetry, id)
+  if (!docker) return { summary: '', load: '', facts: [], traffic: null }
+  const { name, cpu, memoryUsed, memoryTotal, used, capacity, containers, uptime } = docker
+  const running = `${containers.filter((container) => container.running).length} of ${containers.length} running`
+  return {
+    summary: list(signOf(telemetry, id) !== name && name, running),
+    load: list(cpu !== null && `${percent(cpu)} processor`, memoryTotal > 0 && `${percent(memoryUsed / memoryTotal)} memory`),
+    facts: [
+      ['Containers', running],
+      ['Processor', cpu === null ? null : percent(cpu)],
+      ['Memory', memoryTotal > 0 ? percent(memoryUsed / memoryTotal) : null],
+      ['Storage', capacity > 0 ? `${bytes(used)} of ${bytes(capacity)} used` : null],
+      ['System', systemOf(docker)],
+      ['Uptime', duration(uptime)],
+    ],
+    traffic: sum(docker.received, docker.sent),
+  }
+}
+
 function readFirewall({ firewall }: Telemetry): Reading {
   if (!firewall) return { summary: '', load: '', facts: [], traffic: null }
   const { download, upload, blockedPerMinute, networks, states, uptime, name } = firewall
@@ -158,13 +179,14 @@ export function useBoardDevices(): BoardDevice[] {
   const integrations = useApp((state) => state.integrations)
   const attention = useAttention()
   const servers = useServers()
+  const dockers = useDockers()
 
   const neighbours = (['nas', 'firewall', 'switch', 'ups'] as const).filter((id) => integrations[id] && current[id])
-  const ids: DeviceId[] = [...(current.hosts.length > 0 ? servers : []), ...neighbours]
+  const ids: DeviceId[] = [...(current.hosts.length > 0 ? servers : []), ...dockers, ...neighbours]
   return ids.map((id) => {
     const problems = attention.filter(({ page }) => deviceOfPage(page) === id)
     const silent = problemOf({ current, problem }, id) !== null
-    const known = isServer(id) || Boolean(current[id]?.name)
+    const known = isServer(id) || Boolean((isDocker(id) ? findDocker(current, id) : current[id])?.name)
     const [level, state]: [BoardDevice['level'], string] = silent
       ? ['failed', 'No answer']
       : !known
@@ -172,7 +194,7 @@ export function useBoardDevices(): BoardDevice[] {
         : problems.length > 0
           ? [problems[0].level, problems.length === 1 ? '1 problem' : `${problems.length} problems`]
           : ['ok', 'Fine']
-    const reading = isServer(id) ? readServer(current, id) : READERS[id](current)
+    const reading = isServer(id) ? readServer(current, id) : isDocker(id) ? readDocker(current, id) : READERS[id](current)
     return { id, name: signOf(current, id), level, state, silent, problems, ...reading }
   })
 }

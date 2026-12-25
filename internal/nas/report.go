@@ -1,18 +1,19 @@
-package omv
+package nas
 
-// Program is the version of the program that this app installs on the NAS.
-const Program = 4
-
-// Report is one line from the report script. Values that the server does not
+// Report is the state of a NAS at one moment. Values that the server does not
 // know are nil.
 type Report struct {
+	// System is what runs on the NAS, for example "TrueNAS".
+	System  string `json:"system"`
 	Name    string `json:"name"`
 	Vendor  string `json:"vendor"`
 	Product string `json:"product"`
 	Board   string `json:"board"`
 	Version string `json:"version"`
-	// Program is the version of the program on the NAS. The first ones did not send it.
-	Program   int     `json:"program"`
+	// Program is the version of the program on the NAS, if there is one. The first ones did not send it.
+	Program int `json:"program"`
+	// Outdated means that this app has a newer program for the NAS.
+	Outdated  bool    `json:"-"`
 	Processor string  `json:"processor"`
 	Cores     int     `json:"cores"`
 	Kernel    string  `json:"kernel"`
@@ -38,8 +39,8 @@ type Report struct {
 	DockerSilent bool      `json:"dockerSilent"`
 	Machines     []Machine `json:"machines"`
 
-	// Log has the new lines of the system log. It is nil when the script on the
-	// server is from before there was a log.
+	// Log has the new lines of the system log. It is nil when the NAS does not
+	// share its log.
 	Log []LogLine `json:"log"`
 }
 
@@ -72,6 +73,8 @@ type Disk struct {
 	BadSectors  float64  `json:"badSectors"`
 	Hours       *float64 `json:"hours"`
 	LifeLeft    *float64 `json:"lifeLeft"`
+	// Trouble is what the NAS itself found wrong with the disk, in a few words.
+	Trouble string `json:"-"`
 }
 
 type FileSystem struct {
@@ -121,6 +124,12 @@ type Container struct {
 	Ports  []int    `json:"ports"`
 	CPU    *float64 `json:"cpu"`
 	Memory *float64 `json:"memory"`
+
+	// The rest is for a NAS that looks after its apps by itself. Update is another
+	// text for each version that waits, and Pages are addresses to open.
+	Version string   `json:"-"`
+	Update  string   `json:"-"`
+	Pages   []string `json:"-"`
 }
 
 // Build tells which version of an image a container runs.

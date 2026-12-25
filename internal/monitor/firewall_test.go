@@ -68,7 +68,7 @@ func TestFirewallAttention(t *testing.T) {
 
 func TestSeenDevices(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	service := &Service{nas: newNASWatcher(nil, log), firewall: newFirewallWatcher(log)}
+	service := &Service{nas: newNASWatcher("NAS", SourceNAS, nil, nil, log), firewall: newFirewallWatcher(log)}
 	if got := service.SeenDevices(); got == nil || len(got) != 0 {
 		t.Errorf("without a firewall: %v", got)
 	}

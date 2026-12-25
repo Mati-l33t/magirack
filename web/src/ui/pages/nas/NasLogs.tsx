@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { source } from '../../../data/source'
 import type { NasStop } from '../../../data/types'
 import { openMoment, reachesBack } from '../../../state/replay'
+import { TRUENAS, useNasSystem } from '../../../state/nas'
 import { useTelemetry } from '../../../state/telemetry'
 import { useNow } from '../../../state/useNow'
 import { useRequest } from '../../../state/useRequest'
@@ -106,10 +107,12 @@ function Gap({ stops, from, to }: { stops: NasStop[]; from: number; to: number }
 
 function Outdated() {
   const { data } = useRequest('nas', source.nas)
+  if (data?.trueNAS) return <p className="empty">The user of MagiRack may not read the audit log of TrueNAS. It needs the role Readonly Admin.</p>
   return data && <NasUpdate commands={data.commands} />
 }
 
 export function NasLogs() {
+  const system = useNasSystem()
   const [until, setUntil] = useState<number | null>(null)
   const past = useTelemetry((state) => state.past)
   const outdated = useTelemetry(({ past, current: { nas } }) => !past && Boolean(nas?.name) && !nas?.problem && !nas?.logs)
@@ -140,7 +143,7 @@ export function NasLogs() {
       <div ref={log} className="log-place">
         <LogView
           id="nas"
-          label="System log"
+          label={system === TRUENAS ? 'Activity of TrueNAS' : 'System log'}
           load={source.nasLog}
           until={until}
           between={(from, to) => <Gap stops={stops} from={from} to={to} />}

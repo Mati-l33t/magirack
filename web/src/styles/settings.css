@@ -512,6 +512,15 @@
 }
 
 @media (width < 640px) {
+  .settings-body > .segments {
+    flex-wrap: wrap;
+    justify-self: stretch;
+  }
+
+  .settings-body > .segments span {
+    padding-inline: 8px;
+  }
+
   .settings-sheet {
     width: 100vw;
     height: 100dvh;

@@ -609,11 +609,11 @@ button.tile:hover {
   margin-top: auto;
 }
 
-.board-card[data-room='full'][data-device='server'] .trend {
+.board-card[data-room='full']:is([data-device='server'], [data-device='docker']) .trend {
   min-height: 11em;
 }
 
-.board-card[data-room='some'][data-device='server'] .trend {
+.board-card[data-room='some']:is([data-device='server'], [data-device='docker']) .trend {
   min-height: 7em;
 }
 

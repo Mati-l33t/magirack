@@ -10,6 +10,7 @@ import glob
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -30,7 +31,7 @@ URGENT = 4
 DISK_HEALTH = 1800
 
 # Goes up when MagiRack needs something new from this program.
-PROGRAM = 4
+PROGRAM = 5
 DOCKER = "/var/run/docker.sock"
 # How often in a row Docker may fail to answer before its containers count as unknown.
 DOCKER_PATIENCE = 3
@@ -44,6 +45,36 @@ PROCESSOR_SENSORS = "coretemp", "k10temp", "zenpower", "cpu_thermal"
 VM_STATES = {"1": "running", "2": "running", "3": "paused", "4": "stopping", "6": "crashed", "7": "paused"}
 # Counters of sectors that a disk could not read or had to replace.
 BAD_SECTORS = 5, 197, 198
+
+# Without OpenMediaVault, nobody tells what the server is for. These are shown
+# when they are installed. A service can be started by any of its units.
+KNOWN_SERVICES = (
+    ("SMB/CIFS", "smbd.service"),
+    ("NFS", "nfs-server.service"),
+    ("SSH", "ssh.service", "ssh.socket"),
+    ("FTP", "vsftpd.service", "proftpd.service"),
+    ("Rsync server", "rsync.service"),
+    ("iSCSI", "rtslib-fb-targetctl.service", "tgt.service"),
+    ("Docker", "docker.service", "docker.socket"),
+    ("Virtual machines", "libvirtd.service", "libvirtd.socket", "virtqemud.service", "virtqemud.socket"),
+    ("RAID monitor", "mdmonitor.service"),
+    ("ZFS events", "zfs-zed.service"),
+    ("MiniDLNA", "minidlna.service"),
+    ("Plex", "plexmediaserver.service"),
+    ("Jellyfin", "jellyfin.service"),
+    ("Syncthing", "syncthing.service"),
+    ("Tailscale", "tailscaled.service"),
+    ("Cockpit", "cockpit.socket", "cockpit.service"),
+    ("Webmin", "webmin.service"),
+)
+STARTS = "enabled", "enabled-runtime", "generated"
+RUNS = "active", "activating", "reloading"
+# Lists of packages that are older say nothing about updates.
+FRESH_LISTS = 7 * 86400
+PACKAGES = "/var/lib/dpkg/status", "/var/lib/apt/lists", "/var/lib/apt/lists/partial"
+# Places that belong to the system or to other programs.
+OTHER_PLACES = "/boot", "/efi", "/snap", "/run", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/snap"
+OTHER_FILE_SYSTEMS = "squashfs", "iso9660", "udf"
 
 
 def read(path, default=""):
@@ -139,6 +170,11 @@ class Log:
             self.process.kill()
 
 
+# Written by systemd, for example "lxc".
+CONTAINER = bool(read("/run/systemd/container"))
+PROXMOX_VOLUME = re.compile(r"/subvol-\d+-disk-\d+$")
+
+
 def installed(program):
     return any(os.path.exists(folder + program) for folder in ("/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"))
 
@@ -165,7 +201,8 @@ def processor():
     values = [int(value) for value in read("/proc/stat").split("\n", 1)[0].split()[1:9]]
     total = meter.rate("cpu total", sum(values))
     idle = meter.rate("cpu idle", values[3] + values[4])
-    return 1 - idle / total if total and idle is not None else None
+    # The counters of a container do not always fit together.
+    return min(max(1 - idle / total, 0), 1) if total and idle is not None else None
 
 
 def processor_temperature():
@@ -183,10 +220,18 @@ def memory():
     return size("MemTotal") - size("MemAvailable"), size("MemTotal")
 
 
+def is_network_card(path):
+    if os.path.exists(path + "/device"):
+        return True
+    # The card of a container is one end of a cable to its host. Those of Docker are plugged into a bridge.
+    other_end = read(path + "/iflink", "0")
+    return CONTAINER and other_end not in ("0", read(path + "/ifindex")) and not os.path.exists(path + "/master")
+
+
 def traffic(counter):
     """Adds up the network cards, without bridges and other virtual ones."""
-    cards = glob.glob("/sys/class/net/*/device")
-    return meter.rate(counter, sum(number(read(os.path.dirname(card) + "/statistics/" + counter)) for card in cards))
+    cards = filter(is_network_card, glob.glob("/sys/class/net/*"))
+    return meter.rate(counter, sum(number(read(card + "/statistics/" + counter)) for card in cards))
 
 
 def disk_activity():
@@ -222,9 +267,14 @@ def below(device):
 
 def physical_disks(devices):
     disks = []
+    if CONTAINER:
+        # It sees the disks of its host, but cannot ask them anything.
+        return disks
     for device in devices:
         name = device["kname"]
-        if device["type"] == "disk" and number(device["size"]) and name[:3] not in ("zra", "nbd", "ram", "drb", "rbd"):
+        # Memory cards have small parts for starting, which look like disks of their own.
+        real = name[:3] not in ("zra", "nbd", "ram", "drb", "rbd") and not re.search(r"^mmcblk\d+(boot|rpmb)", name)
+        if device["type"] == "disk" and number(device["size"]) and real:
             spinning = device["rota"] in (True, "1")
             disks.append({
                 "name": name,
@@ -245,21 +295,43 @@ def zfs_pools():
     return [line.split("\t") for line in lines]
 
 
+def inside(path, places):
+    return any(path == place or path.startswith(place + "/") for place in places)
+
+
+def holds_files(path, kind):
+    """Tells whether the owner keeps files there."""
+    if path == "/":
+        return True
+    if OPENMEDIAVAULT:
+        return path.startswith("/srv/")
+    return kind not in OTHER_FILE_SYSTEMS and not inside(path, OTHER_PLACES)
+
+
 def file_systems(devices):
     known = {part["kname"]: part for device in devices for part in below(device)}
     found = {}
     for line in read("/proc/self/mounts").splitlines():
         source, path, kind = line.split()[:3]
-        path = path.encode().decode("unicode_escape")
-        if path != "/" and not path.startswith("/srv/"):
+        # Only spaces and a few other signs are written as numbers, for example "\040".
+        path = re.sub(r"\\([0-7]{3})", lambda sign: chr(int(sign[1], 8)), path)
+        if not holds_files(path, kind):
             continue
         if kind == "fuse.mergerfs":
-            key, label = path, os.path.basename(path)
+            key, label = path, os.path.basename(path) if OPENMEDIAVAULT else path
         elif source.startswith("/dev/"):
             part = known.get(os.path.basename(os.path.realpath(source)))
-            if not part:
+            if not OPENMEDIAVAULT:
+                # A container cannot see the disk below its file system.
+                key, label = identity(part) if part else source, path
+            elif part:
+                # OpenMediaVault chooses the places by itself, so they are no good names.
+                key, label = identity(part), part["label"] or part["kname"]
+            else:
                 continue
-            key, label = identity(part), part["label"] or part["kname"]
+        elif CONTAINER and kind == "zfs" and (path == "/" or PROXMOX_VOLUME.search(source)):
+            # Other folders of the host would count the free space of their pool again.
+            key, label = source, path
         else:
             continue
         if key in found:
@@ -331,7 +403,8 @@ def arrays():
         "name": name, "level": "zfs", "state": health.lower(), "size": number(size),
         "missing": 0, "action": "idle", "progress": None, "members": [],
     } for name, size, health in zfs_pools()]
-    return software_raid() + btrfs_raid() + pools
+    # A container sees the arrays of its host.
+    return pools if CONTAINER else software_raid() + btrfs_raid() + pools
 
 
 def disk_health(name):
@@ -452,12 +525,16 @@ def virtual_machines():
     return machines
 
 
+OPENMEDIAVAULT = installed("omv-rpc")
+
+
 def rpc(service, method):
     return json.loads(run("omv-rpc", service, method))
 
 
 state = {"disks": []}
 health = {}
+packages = {}
 docker_failures = 0
 
 
@@ -489,8 +566,9 @@ def refresh_machines():
     state["machines"] = virtual_machines()
 
 
-def refresh_system():
+def refresh_openmediavault():
     information = rpc("System", "getInformation")
+    state["system"] = "OpenMediaVault"
     state["version"] = information.get("version", "")
     state["updates"] = information.get("availablePkgUpdates")
     state["restart"] = bool(information.get("rebootRequired"))
@@ -498,6 +576,99 @@ def refresh_system():
         {"name": entry["title"], "enabled": bool(entry["enabled"]), "running": bool(entry["running"])}
         for entry in rpc("Services", "getStatus")["data"]
     ]
+
+
+def distribution():
+    """The name and version of the system, for example "Debian" and "13.2"."""
+    lines = [line.partition("=") for line in read("/etc/os-release").splitlines()]
+    values = {key: value.strip("\"'") for key, _, value in lines}
+    name = values.get("NAME", "Linux").replace("GNU/Linux", "").strip()
+    version = values.get("VERSION_ID", "")
+    if values.get("ID") == "debian":
+        # The other file only has the first number. Before a release it is "forky/sid".
+        exact = read("/etc/debian_version")
+        version = exact if exact[:1].isdigit() else values.get("VERSION_CODENAME", version)
+    elif values.get("ID") == "ubuntu":
+        # "24.04.3 LTS (Noble Numbat)"
+        version = values.get("VERSION", version).partition(" (")[0]
+    return name, version
+
+
+def changed(path):
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return 0
+
+
+def available_updates():
+    """Counts the packages that "apt upgrade" would replace, without changing anything.
+
+    Only the system itself downloads the lists of packages. When it no longer
+    does, the answer is unknown.
+    """
+    stamps = [changed(path) for path in PACKAGES]
+    if time.time() - max(stamps[1:]) > FRESH_LISTS:
+        return None
+    if packages.get("stamps") != stamps:
+        # Without these files, apt keeps its cache in memory.
+        memory_only = "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache="
+        answer = run("apt-get", "--simulate", "--with-new-pkgs", "-o", "Debug::NoLocking=1", *memory_only, "upgrade")
+        # A summary is only there when apt has understood its lists.
+        known = re.search(r"^\d+ upgraded, ", answer, re.MULTILINE)
+        packages["count"] = len(re.findall(r"^Inst \S+ \[", answer, re.MULTILINE)) if known else None
+        packages["stamps"] = stamps
+    return packages["count"]
+
+
+def restart_needed():
+    if os.path.exists("/run/reboot-required"):
+        return True
+    # Debian only moves this link when it installs another kernel.
+    started = time.time() - float(read("/proc/uptime").split()[0])
+    for link in ("/vmlinuz", "/boot/vmlinuz"):
+        try:
+            if os.lstat(link).st_mtime > started:
+                return not os.path.realpath(link).endswith("vmlinuz-" + os.uname().release)
+        except OSError:
+            continue
+    return False
+
+
+def known_services():
+    units = [unit for _, *names in KNOWN_SERVICES for unit in names]
+    answer = run("systemctl", "show", "--property=LoadState,UnitFileState,ActiveState,ConditionResult", *units)
+    found = {}
+    # One block for each unit, in the same order.
+    for unit, block in zip(units, answer.strip().split("\n\n")):
+        values = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if values.get("LoadState") == "loaded":
+            running = values.get("ActiveState") in RUNS
+            # Some only start under a condition, for example when there is a file with settings.
+            wanted = values.get("UnitFileState") in STARTS and values.get("ConditionResult") != "no"
+            found[unit] = wanted, running
+    services = []
+    for name, *names in KNOWN_SERVICES:
+        states = [found[unit] for unit in names if unit in found]
+        if states:
+            enabled, running = (any(values) for values in zip(*states))
+            # Somebody can also start a service by hand.
+            services.append({"name": name, "enabled": enabled or running, "running": running})
+    return services
+
+
+def refresh_linux():
+    state["system"], state["version"] = distribution()
+    state["services"] = known_services()
+    state["restart"] = restart_needed()
+    state["updates"] = available_updates()
+
+
+def refresh_system():
+    if OPENMEDIAVAULT:
+        refresh_openmediavault()
+    else:
+        refresh_linux()
 
 
 def refresh_health():
@@ -535,12 +706,14 @@ def report():
     activity = disk_activity()
     machine = "/sys/class/dmi/id/"
     names = [line.split(":", 1)[1].strip() for line in read("/proc/cpuinfo").splitlines() if line.startswith("model name")]
+    # Small boards have no such table, but a name.
+    board = read("/proc/device-tree/model").rstrip("\0")
     return {
         **state,
         "program": PROGRAM,
         "name": os.uname().nodename,
         "vendor": read(machine + "sys_vendor"),
-        "product": read(machine + "product_name"),
+        "product": read(machine + "product_name") or board,
         "board": read(machine + "board_name"),
         "processor": names[0] if names else "",
         "cores": os.cpu_count(),

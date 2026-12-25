@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Mati-l33t/magirack/internal/omv"
+	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/store"
 )
 
@@ -77,7 +77,7 @@ func New(database *store.Store, log *slog.Logger) (*Book, error) {
 
 // Receive adds what a report of the NAS brings. It returns true for a day after
 // the NAS went down without a shutdown.
-func (b *Book) Receive(report omv.Report) bool {
+func (b *Book) Receive(report nas.Report) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	received := newest(report.Log)

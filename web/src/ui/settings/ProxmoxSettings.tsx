@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { ApiError } from '../../data/api'
 import { isDemo, source } from '../../data/source'
 import type { ConnectionForm, ConnectionInfo } from '../../data/types'
 import { findHost } from '../../state/hosts'
@@ -9,8 +8,9 @@ import { Facts } from '../Facts'
 import { Segments } from '../Segments'
 import type { Choice } from '../Segments'
 import { Command } from './Command'
-import { CodeForm, ConnectionCard, Step } from './Connection'
+import { CertificateQuestion, CodeForm, ConnectionCard, Step } from './Connection'
 import { ControlSettings } from './ControlSettings'
+import { useConnect } from './useConnect'
 
 const REFRESH_SECONDS = 3
 
@@ -29,32 +29,11 @@ interface GuideProps {
   onConnected: () => void
 }
 
-/** Sends a connection form and keeps track of its progress. */
-function useConnect({ connection, onConnected }: GuideProps) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [fingerprint, setFingerprint] = useState<string | null>(null)
-
-  const connect = async (form: ConnectionForm) => {
-    setBusy(true)
-    setError(null)
-    setFingerprint(null)
-    try {
-      await source.connectServer(form, connection)
-      onConnected()
-    } catch (problem) {
-      const question = problem instanceof ApiError && problem.status === 409 ? problem.fingerprint : undefined
-      if (question) setFingerprint(question)
-      else setError((problem as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { busy, error, fingerprint, connect }
-}
+const useConnectServer = ({ connection, onConnected }: GuideProps) =>
+  useConnect((form: ConnectionForm) => source.connectServer(form, connection), onConnected)
 
 function WithCommands(props: GuideProps) {
-  const { busy, error, connect } = useConnect(props)
+  const { busy, error, connect } = useConnectServer(props)
   return (
     <ol className="steps">
       <Step title="Open the shell of your Proxmox server">
@@ -75,7 +54,7 @@ function WithCommands(props: GuideProps) {
 }
 
 function ByHand(props: GuideProps) {
-  const { busy, error, fingerprint, connect } = useConnect(props)
+  const { busy, error, fingerprint, connect } = useConnectServer(props)
   const [form, setForm] = useState({ address: '', tokenId: 'magirack@pve!monitor', secret: '' })
   const field = (key: keyof typeof form) => ({
     name: key,
@@ -129,17 +108,10 @@ function ByHand(props: GuideProps) {
           )}
         </form>
         {fingerprint && (
-          <div className="card certificate">
-            <h4>Is this your server?</h4>
-            <p>
-              Proxmox signs its own certificate, so please compare it once. In Proxmox, select your server and open System, Certificates.
-              The fingerprint there should be:
-            </p>
-            <code>{fingerprint}</code>
-            <button type="button" className="button primary" disabled={busy} onClick={() => connect({ ...form, fingerprint })}>
-              It matches, connect
-            </button>
-          </div>
+          <CertificateQuestion fingerprint={fingerprint} busy={busy} onConfirm={() => connect({ ...form, fingerprint })}>
+            Proxmox signs its own certificate, so please compare it once. In Proxmox, select your server and open System, Certificates. The
+            fingerprint there should be:
+          </CertificateQuestion>
         )}
         {error && (
           <p className="problem" role="alert">

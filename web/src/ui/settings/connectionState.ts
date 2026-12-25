@@ -8,7 +8,7 @@ export interface ConnectionState {
   text: string
 }
 
-const DEVICES: Partial<Record<SettingsSection, NeighbourId>> = { openmediavault: 'nas', pfsense: 'firewall', switch: 'switch', ups: 'ups' }
+const DEVICES: Partial<Record<SettingsSection, NeighbourId>> = { nas: 'nas', pfsense: 'firewall', switch: 'switch', ups: 'ups' }
 
 const NONE: ConnectionState = { level: 'none', text: 'Not connected' }
 
@@ -25,6 +25,7 @@ export function useConnectionStates(): (section: SettingsSection) => ConnectionS
   const integrations = useApp((state) => state.integrations)
   return (section) => {
     if (section === 'proxmox') return lost?.setup || current.hosts.length === 0 ? NONE : stateOf(current.hosts.map(({ problem }) => problem))
+    if (section === 'docker') return current.dockers.length === 0 ? NONE : stateOf(current.dockers.map(({ problem }) => problem))
     const id = DEVICES[section]
     if (!id) return null
     const device = integrations[id] ? current[id] : null

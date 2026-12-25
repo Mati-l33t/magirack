@@ -8,6 +8,7 @@ import { useFrameSize } from '../state/frame'
 import { isLocked, useSession } from '../state/session'
 import { useTelemetry } from '../state/telemetry'
 import { useServers } from '../state/hosts'
+import { useDockers } from '../state/nas'
 import { useRackAttention } from '../state/useAttention'
 import { useNow } from '../state/useNow'
 import { useRequest } from '../state/useRequest'
@@ -45,8 +46,8 @@ function usePicture<T>(
 }
 
 /** Order in which the devices come on, from the bottom of the rack. */
-const STARTUP = ['ups', 'nas', 'server', 'firewall', 'switch'] as const
-const NAMES = { ups: 'battery backup', nas: 'storage', server: 'server', firewall: 'firewall', switch: 'network switch' }
+const STARTUP = ['ups', 'nas', 'docker', 'server', 'firewall', 'switch'] as const
+const NAMES = { ups: 'battery backup', nas: 'storage', docker: 'docker', server: 'server', firewall: 'firewall', switch: 'network switch' }
 const SEVERAL_SERVERS = 'servers'
 
 type Feed = Pick<ReturnType<typeof useTelemetry.getState>, 'ready' | 'current' | 'problem'>
@@ -54,8 +55,9 @@ type Feed = Pick<ReturnType<typeof useTelemetry.getState>, 'ready' | 'current' |
 function deviceState(id: (typeof STARTUP)[number], started: boolean, { ready, current, problem }: Feed): { state: string; tone: Tone } {
   if (!started) return { state: 'standby', tone: 'muted' }
   if (!ready && !problem) return { state: 'starting', tone: 'text' }
-  const silent = id === 'server' ? current.hosts.filter((host) => host.problem).length : Number(Boolean(current[id]?.problem))
-  if (problem || silent > 0) return { state: silent > 0 && current.hosts.length > 1 && id === 'server' ? `${silent} no answer` : 'no answer', tone: 'failed' }
+  const devices = id === 'server' ? current.hosts : id === 'docker' ? current.dockers : [current[id]]
+  const silent = devices.filter((device) => device?.problem).length
+  if (problem || silent > 0) return { state: silent > 0 && devices.length > 1 ? `${silent} no answer` : 'no answer', tone: 'failed' }
   return { state: 'running', tone: 'ok' }
 }
 
@@ -66,6 +68,7 @@ function Standby(props: PictureProps) {
   const locked = useSession(isLocked)
   const telemetry = useTelemetry()
   const several = useServers().length > 1
+  const hasDocker = useDockers().length > 0
   const holdsForm = useThree(({ size }) => fitsConsole(size.width, size.height))
   const [started, setStarted] = useState(0)
 
@@ -75,7 +78,7 @@ function Standby(props: PictureProps) {
   })
 
   const picture: StandbyPicture = {
-    devices: STARTUP.filter((id) => id === 'server' || integrations[id])
+    devices: STARTUP.filter((id) => id === 'server' || (id === 'docker' ? hasDocker : integrations[id]))
       .map((id) => ({ name: id === 'server' && several ? SEVERAL_SERVERS : NAMES[id], ...deviceState(id, STARTUP.indexOf(id) < started, telemetry) }))
       .reverse(),
     typed: holdsForm || !locked ? null : typed,
