@@ -1,7 +1,7 @@
 """Renders the logo and the name as real objects, for the app icons, the top left corner and the README.
 
 Usage: blender -b --factory-startup --python models/logo.py -- <web/public> <dark | light | icons> [samples]
-       blender -b --factory-startup --python models/logo.py -- <docs/images> <mark-dark | mark-light> [samples]
+       blender -b --factory-startup --python models/logo.py -- <docs/images> <mark-dark | mark-light | mark-notes> [samples]
 """
 import math
 import sys
@@ -20,6 +20,8 @@ ORANGE = (1.0, 0.102, 0.0)
 BARS = [(7, 6.75), (10.5, 0), (7, -6.75)]
 LENGTH, HEIGHT, DEPTH, CENTRE = 18, 4.5, 5.2, 17.75
 ICON_SIZE = 512
+# Older versions of Proxmox ignore the width of a picture in their notes, so the file has the size it is shown in.
+NOTES_SIZE = 96
 # The name next to the logo: its size, left edge and base line in the units of the logo, and the pixels of the picture.
 # The picture is shown about six times smaller, so it stays sharp on every display.
 NAME = {"size": 20.6, "left": 15.2, "base": -5.5}
@@ -156,6 +158,9 @@ dark = not kind.endswith("light")
 enamel = shaded("enamel", (1.0, 0.145, 0.003), (0.94, 0.082, 0.0), (-9, 9), 0.0, 0.3, 0.6, 0.2)
 plain = shaded("dark", (1.0, 1.0, 1.0), (0.56, 0.58, 0.63), (-5, 6), 0.0, 0.3, 0.8, 0.16) if dark else shaded(
     "light", (0.075, 0.078, 0.09), (0.012, 0.012, 0.015), (-6, 7), 0.35, 0.26, 1.0)
+if kind == "mark-notes":
+    # One picture for the dark and the light theme.
+    plain = shaded("both", (0.36, 0.37, 0.41), (0.17, 0.175, 0.2), (-5, 6), 0.0, 0.3, 0.8, 0.1)
 for index, (left, z) in enumerate(BARS):
     bar(left, z, plain if index == 1 else enamel)
 
@@ -181,7 +186,11 @@ else:
 
 if kind.startswith("mark"):
     camera(-17, 9, 26)
-    save(render(kind, ICON_SIZE, ICON_SIZE, True), output / f"logo-{kind.removeprefix('mark-')}.webp")
+    picture = render(kind, ICON_SIZE, ICON_SIZE, True)
+    if kind == "mark-notes":
+        save(picture, output / "logo-notes.png", NOTES_SIZE)
+    else:
+        save(picture, output / f"logo-{kind.removeprefix('mark-')}.webp")
 elif kind == "icons":
     # In a dark room, over a floor that reflects it.
     floor = material("floor", (0.012, 0.012, 0.014), 0.2, 0.2, coat=0.4)

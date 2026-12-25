@@ -69,7 +69,11 @@ func (i *Installer) Run(ctx context.Context) error {
 	if err != nil {
 		progress.State, progress.Error = StateFailed, err.Error()
 	}
-	if err == nil {
+	switch {
+	case err != nil:
+	case installed == i.Installed:
+		i.Log.Info("there is no newer version", "installed", installed)
+	default:
 		i.Log.Info("updated", "from", i.Installed, "to", installed)
 	}
 	return errors.Join(err, progress.save(i.Progress))

@@ -2,6 +2,11 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.1.1
+
+- The logo in the notes of the Proxmox LXC has the right size and no background, also with older versions of Proxmox.
+- The update service no longer reports an update when there was nothing new.
+
 ## 0.1.0
 
 The first public release.

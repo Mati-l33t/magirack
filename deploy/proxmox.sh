@@ -222,7 +222,7 @@ notes() {
   cat << NOTES
 <div align='center'>
   <a href='https://github.com/$REPO' target='_blank' rel='noopener noreferrer'>
-    <img src='https://raw.githubusercontent.com/$REPO/main/web/public/icons/app-192.png' alt='MagiRack' width='96' height='96'/>
+    <img src='https://raw.githubusercontent.com/$REPO/main/docs/images/logo-notes.png' alt='MagiRack' width='96' height='96'/>
   </a>
   <h2 style='font-size: 24px; margin: 20px 0;'>MagiRack LXC</h2>
   <p style='margin: 16px 0;'>
