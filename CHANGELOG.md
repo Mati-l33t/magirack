@@ -2,6 +2,21 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.3.0
+
+- **Logs of Docker containers** on Docker servers and on a NAS with OpenMediaVault, Debian or Ubuntu, with a search and a filter for warnings and errors. The settings offer the newer program that this needs on the server.
+- **More than one NAS:** connect as many as you have, also of different kinds. Each one has its own place in the rack, its own pages, logs and alerts, and start, stop and restart if you turn it on. The NAS that you already have keeps its names, links and history.
+- A NAS or a Docker server that was installed again or has another address keeps its names, links and history. The settings show "Connect it again" when it does not answer.
+- **View-only login:** a second password for your family or a display on the wall. It shows the rack and all values, but no logs and no settings, and it cannot change anything. You find it under Account.
+- **Websites:** MagiRack opens the pages that you choose once a minute. You get an alert when one is down, or when its certificate is about to run out, and a page shows how long each one worked in the last day, week or month. Links that you have added to your apps can be watched with one click.
+- **Alerts by email** through your own mail provider or a mail server at home, next to ntfy, Telegram, Discord, Gotify and webhooks. It is under Alerts in the settings.
+- **Your own name and logo** at the top left, under Appearance. The rack keeps those of MagiRack.
+- **Tidier settings:** the list only shows the devices that you have, and "Add a device" shows the rest.
+- The menu at the top stays usable on small displays when you have every kind of device.
+- **pfSense:** a package that is turned off, such as HAProxy, is shown as off and no longer as failed, and there is no alert about it. When a package that is turned on stops, you still get one. That needs the newer program that the settings offer.
+- **TrueNAS:** when the server shows another certificate, start and stop is off until you turn it on again. Until now the key for it could go to another server that has the same address.
+- The settings show "No answer" for a Proxmox server that was already off when MagiRack started. Until now they said that it is not connected.
+
 ## 0.2.0
 
 - **Debian and Ubuntu as a NAS:** disks, RAID, ZFS, file systems, Docker, virtual machines, services, updates and logs, with the same commands as for OpenMediaVault.

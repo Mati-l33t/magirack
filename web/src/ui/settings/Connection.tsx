@@ -120,7 +120,7 @@ export function ConnectionCard({ name, problem, question, onDisconnect, showsRac
   return (
     <div className="card connection">
       <p className="status" data-status={problem ? 'failed' : name ? 'ok' : 'unknown'}>
-        {problem ? `${problem.title} since ${moment(problem.since)}` : name ? `Connected to ${name}` : 'Connecting'}
+        {problem ? `${name && `${name}: `}${problem.title} since ${moment(problem.since)}` : name ? `Connected to ${name}` : 'Connecting'}
       </p>
       {children}
       {error && <p className="problem">{error}</p>}

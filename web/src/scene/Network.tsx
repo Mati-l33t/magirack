@@ -3,10 +3,12 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { Color, MathUtils, ShaderMaterial } from 'three'
 import type { Material } from 'three'
-import type { DeviceId, SwitchPort, Telemetry } from '../data/types'
+import type { DeviceId, NasId, SwitchPort, Telemetry } from '../data/types'
 import { useApp } from '../state/app'
 import { readComputer, useComputers } from '../state/computers'
 import type { ComputerId } from '../state/computers'
+import { findNas, useNasServers } from '../state/nas'
+import { isNas } from '../state/route'
 import { useTelemetry } from '../state/telemetry'
 import { at, internetRoute, LANE, linkRoute, patchRoute, patchStrap, ringAt, SIDE, sideRoute, STRAP } from './cableRoutes'
 import { Device } from './Device'
@@ -222,30 +224,34 @@ const isDrawn = ({ kind, number }: SwitchPort) => kind === 'copper' && number <=
 type RackLinks = Partial<Record<DeviceId, number>>
 
 /** Used until the switch tells where the devices of the rack are connected. */
-const USUAL_LINKS = { firewall: 1, nas: 11 }
-const USUAL_SERVER_LINKS = [9, 13, 15, 7, 5, 3]
+const FIREWALL_LINK = 1
+const NAS_LINK = 11
+const USUAL_LINKS = [9, 13, 15, 7, 5, 3]
+
+type MachineId = ComputerId | NasId
 
 /** Ports whose cables are drawn individually because the other end is in the rack. */
-function useRackLinks(servers: ComputerId[]): RackLinks {
+function useRackLinks(servers: ComputerId[], nasServers: NasId[]): RackLinks {
   const links = useTelemetry(({ current }) => {
     const found = new Map<DeviceId, number>()
     for (const port of current.switch?.ports ?? []) {
       if (port.rack && isDrawn(port) && !found.has(port.rack)) found.set(port.rack, port.number)
     }
-    const free = USUAL_SERVER_LINKS.filter((number) => ![...found.values()].includes(number))
+    const free = USUAL_LINKS.filter((number) => ![...found.values()].includes(number))
     const usual = (id: DeviceId, number = 0) => found.has(id) || !number || found.set(id, number)
-    usual('firewall', USUAL_LINKS.firewall)
-    usual('nas', USUAL_LINKS.nas)
-    for (const id of servers) if (!found.has(id)) usual(id, free.shift())
+    usual('firewall', FIREWALL_LINK)
+    if (nasServers.length > 0) usual(nasServers[0], NAS_LINK)
+    for (const id of [...servers, ...nasServers]) if (!found.has(id)) usual(id, free.shift())
     return JSON.stringify([...found])
   })
   return useMemo(() => Object.fromEntries(JSON.parse(links) as [DeviceId, number][]), [links])
 }
 
-/** Ports of a firewall that connects the rack without a switch. The first one leads to the internet. */
-const DIRECT_NAS = 2
-const directPort = (server: number) => firewallPort(server === 0 ? 1 : server + DIRECT_NAS)
-const DIRECT_SERVERS = firewallSpec.ports.count - 2
+/** Port of a firewall that connects the rack without a switch. The first one leads to the internet, the next two are for the first server and the first NAS. */
+function directPort(id: MachineId, [server, ...servers]: ComputerId[], [nas, ...others]: NasId[]) {
+  const number = [server, nas, ...servers, ...others].indexOf(id) + 1
+  return number < firewallSpec.ports.count ? firewallPort(number) : null
+}
 
 function PatchCables({ height, color, links }: { height: number; color: string; links: RackLinks }) {
   const { heat, materials } = useSkin()
@@ -279,52 +285,50 @@ function PatchCables({ height, color, links }: { height: number; color: string; 
 const ORANGE = { dark: '#b84000', light: '#d44c00' }
 const COLD_CABLE = '#1a1c22'
 
-const hostTraffic = (id: ComputerId) => (telemetry: Telemetry) => readComputer(telemetry, id).cpu * 600
+const trafficOf = (id: MachineId) => (telemetry: Telemetry) => {
+  if (!isNas(id)) return readComputer(telemetry, id).cpu * 600
+  const nas = findNas(telemetry, id)
+  return (nas?.received ?? 0) + (nas?.sent ?? 0)
+}
 
-function ServerCable({ id, points, color }: { id: ComputerId; points: Position[]; color: string }) {
-  const traffic = useMemo(() => hostTraffic(id), [id])
+function MachineCable({ id, points, color }: { id: MachineId; points: Position[]; color: string }) {
+  const traffic = useMemo(() => trafficOf(id), [id])
   return <Cable points={points} color={color} traffic={traffic} />
 }
 
 export function Cabling({ heights }: Pick<RackPlan, 'heights'>) {
   const { theme } = useSkin()
   const { ring } = usePart('rack')
-  const { nas, firewall, switch: hasSwitch } = useApp((state) => state.integrations)
+  const { firewall, switch: hasSwitch } = useApp((state) => state.integrations)
   const servers = useComputers()
-  const links = useRackLinks(servers)
+  const nasServers = useNasServers()
+  const links = useRackLinks(servers, nasServers)
   const quiet = theme === 'dark' ? '#17181a' : '#3a3b3f'
 
   const routes = useMemo(() => {
     const from = hasSwitch ? heights.switch : heights.firewall
-    const uplink = switchPort(links.firewall ?? USUAL_LINKS.firewall)
+    const uplink = switchPort(links.firewall ?? FIREWALL_LINK)
     return {
-      servers: servers.flatMap((id, index) => {
+      machines: [...servers, ...nasServers].flatMap((id, index) => {
         const link = links[id]
-        const port = hasSwitch ? link && switchPort(link) : index < DIRECT_SERVERS && directPort(index)
-        return port ? [{ id, points: sideRoute(port, from, heights[id], layout.server, index) }] : []
+        const port = hasSwitch ? link && switchPort(link) : directPort(id, servers, nasServers)
+        return port ? [{ id, points: sideRoute(port, from, heights[id], isNas(id) ? layout.nas : layout.server, index) }] : []
       }),
-      nas: sideRoute(
-        hasSwitch ? switchPort(links.nas ?? USUAL_LINKS.nas) : firewallPort(DIRECT_NAS),
-        from,
-        heights.nas,
-        layout.nas,
-        servers.length,
-      ),
       link: linkRoute(uplink, heights.switch, lanPort, heights.firewall),
       internet: internetRoute(wanPort, heights.firewall),
     }
-  }, [heights, hasSwitch, links, servers])
+  }, [heights, hasSwitch, links, servers, nasServers])
 
   const networked = hasSwitch || firewall
   const from = hasSwitch ? heights.switch : heights.firewall
-  const drawn = useMemo(() => [...routes.servers.map(({ points }) => points), ...(nas ? [routes.nas] : [])], [routes, nas])
+  const drawn = useMemo(() => routes.machines.map(({ points }) => points), [routes])
   const sockets = useMemo(() => drawn.map((points): Position => at(points[points.length - 1], 0, 0.06)), [drawn])
-  const rings = useMemo(() => routes.servers.map(({ id }) => ringAt(heights[id])), [routes, heights])
-  const targets = [...routes.servers.map(({ id }) => heights[id]), ...(nas ? [heights.nas] : [])]
+  // The other devices are too short to reach the rings.
+  const rings = useMemo(() => routes.machines.filter(({ id }) => !isNas(id)).map(({ id }) => ringAt(heights[id])), [routes, heights])
+  const targets = routes.machines.map(({ id }) => heights[id])
   return (
     <>
-      {networked && routes.servers.map(({ id, points }) => <ServerCable key={id} id={id} points={points} color={ORANGE[theme]} />)}
-      {networked && nas && <Cable points={routes.nas} color={ORANGE[theme]} traffic={(telemetry) => (telemetry.nas?.received ?? 0) + (telemetry.nas?.sent ?? 0)} />}
+      {networked && routes.machines.map(({ id, points }) => <MachineCable key={id} id={id} points={points} color={ORANGE[theme]} />)}
       {networked && targets.length > 0 && <Straps from={from} targets={targets} />}
       {networked && <Plugs ports={drawn.map(([[x, y]]) => [x, y - from, 0])} height={from} />}
       {networked && <BackPlugs sockets={sockets} />}
@@ -333,7 +337,7 @@ export function Cabling({ heights }: Pick<RackPlan, 'heights'>) {
       {hasSwitch && firewall && (
         <>
           <Cable points={routes.link} color={ORANGE[theme]} traffic={(telemetry) => telemetry.firewall?.download ?? 0} reverse />
-          <Plugs ports={[switchPort(links.firewall ?? USUAL_LINKS.firewall)]} height={heights.switch} />
+          <Plugs ports={[switchPort(links.firewall ?? FIREWALL_LINK)]} height={heights.switch} />
           <Plugs ports={[lanPort]} height={heights.firewall} />
         </>
       )}

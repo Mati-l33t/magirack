@@ -13,12 +13,10 @@ import (
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/auth"
-	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/monitor"
 	"github.com/Mati-l33t/magirack/internal/nas"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
 	"github.com/Mati-l33t/magirack/internal/store"
-	"github.com/Mati-l33t/magirack/internal/truenas"
 )
 
 // GuestAccess is something that Proxmox allows with a token of its own.
@@ -30,12 +28,6 @@ const (
 )
 
 const (
-	nasSetting = "openmediavault-control"
-	// nasKeySetting holds the private SSH key for control.
-	nasKeySetting = "openmediavault-control-key"
-	// trueNASSetting holds the key for control over the API of TrueNAS.
-	trueNASSetting = "truenas-control"
-
 	// orderTimeout is long because Docker waits until a container has stopped.
 	orderTimeout = 90 * time.Second
 	openTimeout  = 15 * time.Second
@@ -48,6 +40,9 @@ var (
 	ErrNoServer  = errors.New("connect the server first")
 )
 
+// CodeError explains what is wrong with a code that the owner has pasted.
+type CodeError struct{ error }
+
 // Control remembers which servers may be controlled.
 type Control struct {
 	auth    *auth.Auth
@@ -58,11 +53,8 @@ type Control struct {
 	mu sync.Mutex
 	// guests holds the tokens by the number of the Proxmox connection.
 	guests map[int]tokens
-	nas    nas.Controller
-	// dockers holds the Docker servers that may be controlled, by their number.
-	dockers map[int]nas.Controller
-	// hasProgram is false for TrueNAS, which needs no commands with a key of MagiRack.
-	hasProgram bool
+	// nas holds the NAS and Docker servers that may be controlled, by their number.
+	nas map[int]nas.Controller
 	// closeConsoles ends every console that was opened since the last Load.
 	closeConsoles context.CancelFunc
 	open          context.Context
@@ -78,18 +70,12 @@ func New(auth *auth.Auth, store *store.Store, monitor *monitor.Service, log *slo
 	return &Control{auth: auth, store: store, monitor: monitor, log: log, open: open, closeConsoles: closeConsoles}
 }
 
-// NAS is the connection to the NAS. Only one of the two is there, or none.
-type NAS struct {
-	Program *linuxnas.Connection
-	TrueNAS *truenas.Connection
-}
-
 // Load applies the saved settings and closes all consoles. Call it whenever a
 // connection or two-factor login changes.
-func (c *Control) Load(connected NAS) error {
+func (c *Control) Load() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.guests, c.nas, c.dockers = map[int]tokens{}, nil, nil
+	c.guests, c.nas = map[int]tokens{}, nil
 	c.closeConsoles()
 	c.open, c.closeConsoles = context.WithCancel(context.Background())
 
@@ -102,61 +88,25 @@ func (c *Control) Load(connected NAS) error {
 			c.guests[server.ID] = tokens{server.Power, server.Consoles}
 		}
 	}
-	if c.nas, err = c.nasController(connected); err != nil {
+	if c.nas, err = c.nasControllers(); err != nil {
 		return err
 	}
-	if c.dockers, err = c.dockerControllers(); err != nil {
-		return err
-	}
-	c.hasProgram = connected.TrueNAS == nil
 	state, err := c.auth.TwoFactor()
 	if err != nil {
 		return err
 	}
-	allowed := monitor.Control{NAS: state.Enabled && c.nas != nil, Dockers: map[int]bool{}, Servers: map[int]monitor.HostControl{}}
+	allowed := monitor.Control{NAS: map[int]bool{}, Servers: map[int]monitor.HostControl{}}
 	for id, tokens := range c.guests {
 		allowed.Servers[id] = monitor.HostControl{
 			Guests:   state.Enabled && tokens.power != nil,
 			Consoles: state.Enabled && tokens.consoles != nil,
 		}
 	}
-	for id := range c.dockers {
-		allowed.Dockers[id] = state.Enabled
+	for id := range c.nas {
+		allowed.NAS[id] = state.Enabled
 	}
 	c.monitor.SetControl(allowed)
 	return nil
-}
-
-// nasController returns nil when the owner does not allow control.
-func (c *Control) nasController(connected NAS) (nas.Controller, error) {
-	switch {
-	case connected.TrueNAS != nil:
-		var key truenas.Key
-		if found, err := c.store.Setting(trueNASSetting, &key); err != nil || !found {
-			return nil, err
-		}
-		controller, err := truenas.NewController(*connected.TrueNAS, key)
-		if err != nil {
-			return nil, err
-		}
-		return controller, nil
-	case connected.Program != nil:
-		var enabled bool
-		if _, err := c.store.Setting(nasSetting, &enabled); err != nil || !enabled {
-			return nil, err
-		}
-		key, err := c.nasKey()
-		if err != nil {
-			return nil, err
-		}
-		controller, err := linuxnas.NewController(*connected.Program, key)
-		if err != nil {
-			return nil, err
-		}
-		return controller, nil
-	default:
-		return nil, nil
-	}
 }
 
 // Info describes the state of one server for the settings page.
@@ -181,38 +131,6 @@ func (c *Control) token(server int, access GuestAccess) *proxmox.Token {
 		return c.guests[server].consoles
 	}
 	return c.guests[server].power
-}
-
-func (c *Control) NAS() (Info, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	state, err := c.auth.TwoFactor()
-	if err != nil {
-		return Info{}, err
-	}
-	info := Info{Enabled: c.nas != nil, TwoFactor: state.Enabled}
-	if !c.hasProgram {
-		return info, nil
-	}
-	key, err := c.nasKey()
-	if err != nil {
-		return Info{}, err
-	}
-	info.Commands, err = linuxnas.ControlCommands(key)
-	return info, err
-}
-
-// nasKey creates the key when it is needed for the first time.
-func (c *Control) nasKey() (string, error) {
-	var key string
-	if found, err := c.store.Setting(nasKeySetting, &key); found || err != nil {
-		return key, err
-	}
-	key, err := linuxnas.NewKey()
-	if err != nil {
-		return "", err
-	}
-	return key, c.store.SaveSetting(nasKeySetting, key)
 }
 
 // EnableGuests tests the token before saving it. Load has to follow.
@@ -252,54 +170,9 @@ func testToken(ctx context.Context, connection proxmox.Connection, access GuestA
 	return controller.Test(ctx)
 }
 
-// EnableTrueNAS tests the key before saving it. Load has to follow.
-func (c *Control) EnableTrueNAS(ctx context.Context, connection truenas.Connection, key truenas.Key) error {
-	if err := c.needTwoFactor(); err != nil {
-		return err
-	}
-	controller, err := truenas.NewController(connection, key)
-	if err != nil {
-		return err
-	}
-	if err := controller.Test(ctx); err != nil {
-		return err
-	}
-	return c.store.SaveSetting(trueNASSetting, key)
-}
-
-// EnableNAS tests the connection before saving the choice. Load has to follow.
-func (c *Control) EnableNAS(ctx context.Context, nas *linuxnas.Connection) error {
-	if err := c.needTwoFactor(); err != nil {
-		return err
-	}
-	if nas == nil {
-		return ErrNoServer
-	}
-	c.mu.Lock()
-	key, err := c.nasKey()
-	c.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	controller, err := linuxnas.NewController(*nas, key)
-	if err != nil {
-		return err
-	}
-	if err := controller.Test(ctx); err != nil {
-		return err
-	}
-	return c.store.SaveSetting(nasSetting, true)
-}
-
 // DisableGuests forgets a token. Load has to follow.
 func (c *Control) DisableGuests(server int, access GuestAccess) error {
 	return c.saveToken(server, access, nil)
-}
-
-// DisableNAS also forgets the keys, so the old ones can never be used again.
-// Load has to follow.
-func (c *Control) DisableNAS() error {
-	return errors.Join(c.store.DeleteSetting(nasSetting), c.store.DeleteSetting(nasKeySetting), c.store.DeleteSetting(trueNASSetting))
 }
 
 func (c *Control) needTwoFactor() error {
@@ -334,29 +207,6 @@ func (c *Control) PowerGuest(ctx context.Context, guest store.GuestKey, action, 
 	task, err = controller.Power(ctx, node, kind, guest.Guest, action)
 	c.log.Info("guest control", "action", action, "server", node, "guest", guest.Guest, "address", address, "error", err)
 	return task, err
-}
-
-// PowerNAS returns when the server has done what was asked, or has accepted it.
-func (c *Control) PowerNAS(ctx context.Context, order nas.Order, address string) error {
-	if err := c.needTwoFactor(); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	controller := c.nas
-	c.mu.Unlock()
-	return c.do(ctx, controller, order, c.log.With("device", monitor.SourceNAS, "address", address))
-}
-
-// do needs two-factor login to be checked before.
-func (c *Control) do(ctx context.Context, controller nas.Controller, order nas.Order, log *slog.Logger) error {
-	if controller == nil {
-		return ErrOff
-	}
-	ctx, cancel := context.WithTimeout(ctx, orderTimeout)
-	defer cancel()
-	err := controller.Do(ctx, order)
-	log.Info("container control", "action", order.Action, "kind", order.Kind, "name", order.Name, "error", err)
-	return err
 }
 
 // UseConsole opens the console of a guest and passes it on. The context given to

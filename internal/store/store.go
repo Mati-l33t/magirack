@@ -174,6 +174,52 @@ var migrations = []string{
 	) STRICT, WITHOUT ROWID;
 	INSERT INTO nas_profiles SELECT 0, kind, name, profile FROM old_nas_profiles;
 	DROP TABLE old_nas_profiles;`,
+	// Several NAS, together with the Docker servers. The one that was connected before keeps the number 0.
+	`CREATE TABLE nas_servers (
+		id INTEGER PRIMARY KEY,
+		kind TEXT NOT NULL,
+		identity TEXT NOT NULL,
+		connection TEXT,
+		control TEXT NOT NULL DEFAULT '{}',
+		UNIQUE (kind, identity)
+	) STRICT;
+	INSERT INTO nas_servers SELECT id, 'docker', identity,
+			CASE WHEN connection IS NOT NULL THEN json_object('program', json(connection)) END,
+			CASE WHEN control_key = '' THEN '{}' ELSE json_object('allowed', json(iif(control, 'true', 'false')), 'key', control_key) END
+		FROM docker_servers;
+	DROP TABLE docker_servers;
+	INSERT INTO nas_servers SELECT 0, 'nas', value ->> 'url', json_object('trueNAS', json(value)),
+			coalesce((SELECT json_object('allowed', json('true'), 'trueNAS', json(value)) FROM settings WHERE key = 'truenas-control'), '{}')
+		FROM settings WHERE key = 'truenas';
+	INSERT OR IGNORE INTO nas_servers SELECT 0, 'nas', value ->> 'hostKey', json_object('program', json(value)),
+			coalesce((SELECT json_object(
+				'allowed', json(iif(EXISTS (SELECT 1 FROM settings WHERE key = 'openmediavault-control' AND value = 'true'), 'true', 'false')),
+				'key', value ->> '$'
+			) FROM settings WHERE key = 'openmediavault-control-key'), '{}')
+		FROM settings WHERE key = 'openmediavault';
+	DELETE FROM settings WHERE key IN ('openmediavault', 'openmediavault-control', 'openmediavault-control-key', 'truenas', 'truenas-control');
+	UPDATE settings SET key = 'nas-key' WHERE key = 'openmediavault-key';
+	UPDATE settings SET key = 'nas-boot/0' WHERE key = 'nas-boot';
+	UPDATE settings SET value = json_remove(json_set(value, '$.nas', json_patch(
+			coalesce(value -> 'dockers', '{}'),
+			iif(coalesce(value ->> 'nas', '') = '', '{}', json_object('0', value ->> 'nas'))
+		)), '$.dockers') WHERE key = 'signs';
+	ALTER TABLE nas_log RENAME TO old_nas_log;
+	CREATE TABLE nas_log (
+		server_id INTEGER NOT NULL,
+		time INTEGER NOT NULL,
+		source TEXT NOT NULL,
+		text TEXT NOT NULL,
+		level INTEGER NOT NULL,
+		kept INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (server_id, time, source, text)
+	) STRICT, WITHOUT ROWID;
+	INSERT INTO nas_log SELECT 0, time, source, text, level, kept FROM old_nas_log;
+	DROP TABLE old_nas_log;
+	ALTER TABLE nas_stops ADD COLUMN server_id INTEGER NOT NULL DEFAULT 0;`,
+	// A second password that can only look.
+	`ALTER TABLE account ADD COLUMN view_password_hash TEXT NOT NULL DEFAULT '';
+	ALTER TABLE sessions ADD COLUMN view_only INTEGER NOT NULL DEFAULT 0;`,
 }
 
 var ErrAccountExists = errors.New("the account already exists")
@@ -268,6 +314,33 @@ func (s *Store) ChangePassword(passwordHash string) error {
 	return err
 }
 
+// ViewPasswordHash returns an empty string while there is no view-only login.
+func (s *Store) ViewPasswordHash() (string, error) {
+	var hash string
+	err := s.db.QueryRow("SELECT view_password_hash FROM account").Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return hash, err
+}
+
+// SaveViewPassword replaces the password of the view-only login, or removes it
+// when the hash is empty. Everybody who signed in with the old one is signed out.
+func (s *Store) SaveViewPassword(hash string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("UPDATE account SET view_password_hash = ?", hash); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM sessions WHERE view_only"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // SetupCode returns the saved code, or saves the suggested one when there is none.
 func (s *Store) SetupCode(suggested string) (string, error) {
 	encoded, err := json.Marshal(suggested)
@@ -353,28 +426,41 @@ func (s *Store) RecoveryCodes() (int, error) {
 	return count, err
 }
 
-func (s *Store) CreateSession(tokenHash, keyHash []byte, expires time.Time) error {
+// Session is a browser that is signed in.
+type Session struct {
+	ViewOnly bool
+}
+
+func (s *Store) CreateSession(tokenHash, keyHash []byte, viewOnly bool, expires time.Time) error {
 	now := time.Now().Unix()
 	if _, err := s.db.Exec("DELETE FROM sessions WHERE expires_at <= ?", now); err != nil {
 		return err
 	}
-	_, err := s.db.Exec("INSERT INTO sessions (token_hash, key_hash, created_at, expires_at) VALUES (?, ?, ?, ?)", tokenHash, keyHash, now, expires.Unix())
+	_, err := s.db.Exec("INSERT INTO sessions (token_hash, key_hash, view_only, created_at, expires_at) VALUES (?, ?, ?, ?, ?)", tokenHash, keyHash, viewOnly, now, expires.Unix())
 	return err
 }
 
-func (s *Store) SessionValid(tokenHash, keyHash []byte) (bool, error) {
+// Session returns nil when there is no such session.
+func (s *Store) Session(tokenHash, keyHash []byte) (*Session, error) {
 	return s.session("token_hash = ? AND key_hash = ?", tokenHash, keyHash)
 }
 
 // SessionKnown leaves out the key.
 func (s *Store) SessionKnown(tokenHash []byte) (bool, error) {
-	return s.session("token_hash = ?", tokenHash)
+	session, err := s.session("token_hash = ?", tokenHash)
+	return session != nil, err
 }
 
-func (s *Store) session(condition string, values ...any) (bool, error) {
-	var found bool
-	err := s.db.QueryRow("SELECT EXISTS (SELECT 1 FROM sessions WHERE "+condition+" AND expires_at > ?)", append(values, time.Now().Unix())...).Scan(&found)
-	return found, err
+func (s *Store) session(condition string, values ...any) (*Session, error) {
+	var session Session
+	err := s.db.QueryRow("SELECT view_only FROM sessions WHERE "+condition+" AND expires_at > ?", append(values, time.Now().Unix())...).Scan(&session.ViewOnly)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &session, nil
 }
 
 func (s *Store) DeleteSession(tokenHash []byte) error {

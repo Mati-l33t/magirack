@@ -75,8 +75,8 @@ export const saveDemoAlertSettings = (options: AlertOptions, rules: AlertRules) 
 const now = () => Date.now() / 1000
 
 /** Nothing is sent in the demo, so only the list changes. */
-export function addDemoTarget({ kind, name, serious, address }: TargetForm) {
-  const place = URL.canParse(address) ? new URL(address).host : 'api.telegram.org'
+export function addDemoTarget({ kind, name, serious, address, to }: TargetForm) {
+  const place = to || (URL.canParse(address) ? new URL(address).host : 'api.telegram.org')
   settings = { ...settings, targets: [...settings.targets, { id: crypto.randomUUID(), kind, name, place, serious, sentAt: now(), problem: '' }] }
 }
 

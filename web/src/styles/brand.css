@@ -67,3 +67,63 @@
     content: none;
   }
 }
+
+/* A name and logo of the owner's own. */
+.own-brand {
+  display: flex;
+  max-width: 340px;
+  height: 1em;
+  align-items: center;
+  gap: 10px;
+}
+
+.own-brand svg, .own-brand img {
+  width: auto;
+  max-width: 150px;
+  height: 32px;
+  flex: none;
+  object-fit: contain;
+}
+
+.own-brand svg {
+  height: 24px;
+}
+
+.own-brand .brand-bars {
+  fill: var(--accent);
+}
+
+.own-brand span {
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All devices stand next to it here. */
+@media (1024px <= width < 1400px) {
+  .own-brand {
+    max-width: 210px;
+  }
+
+  .own-brand img {
+    max-width: 110px;
+  }
+
+  .own-brand span {
+    font-size: 19px;
+  }
+}
+
+@media (width < 640px) {
+  .own-brand {
+    max-width: calc(100vw - 150px);
+  }
+
+  .own-brand span {
+    font-size: 20px;
+  }
+}

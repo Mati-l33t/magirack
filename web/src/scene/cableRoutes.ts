@@ -1,12 +1,12 @@
-import type { ComputerId } from '../state/computers'
 import { hang, looseness } from './hang'
 import layout from './layout.json'
 import type { Position } from './parts'
-import type { Present, RackPlan } from './rackLayout'
+import { sizeOf } from './rackLayout'
+import type { RackPlan } from './rackLayout'
 
 /** The points that each cable passes. x is to the right, seen from the front, and z is 0 at the front of the rack. */
 
-const { rack, strip, floorBox, firewall, switch: switchSpec } = layout
+const { rack, strip, floorBox } = layout
 
 /** Outer face of the posts, and the back of the rear posts. */
 const OUTSIDE = rack.innerWidth / 2 + rack.postWidth
@@ -205,16 +205,11 @@ export interface PowerCord {
 }
 
 /** Cords from the devices to the nearest free outlets of the strip. */
-export function powerCords({ units, heights }: Pick<RackPlan, 'units' | 'heights'>, servers: ComputerId[], has: Present): PowerCord[] {
-  const devices = [
+export function powerCords({ units, devices, heights }: RackPlan): PowerCord[] {
+  const inlets = [
     { ...layout.console, height: heights.console },
-    ...(has.switch ? [{ ...switchSpec, height: heights.switch }] : []),
-    ...(has.firewall ? [{ ...firewall, height: heights.firewall }] : []),
-    ...servers.map((id) => ({ ...layout.server, height: heights[id] })),
-    ...(has.nas ? [{ ...layout.nas, height: heights.nas }] : []),
-    ...(has.ups ? [{ ...layout.ups, height: heights.ups }] : []),
+    ...devices.map((id) => ({ ...sizeOf(id), height: heights[id] })),
   ]
-  const inlets = devices
     .flatMap(({ height, depth, rear }) => rear.power.map(([x, y]): Position => [x, height + y, -depth]))
     .sort((a, b) => b[1] - a[1])
 

@@ -3,6 +3,13 @@ import type { SettingsSection } from '../../state/route'
 import { DeviceIcon } from '../DeviceIcon'
 
 const SHAPES: Partial<Record<SettingsSection, ReactNode>> = {
+  websites: (
+    <>
+      <circle cx="12" cy="12" r="8.8" />
+      <path d="M3.2 12h17.6M12 3.2c5.2 5.2 5.2 12.4 0 17.6M12 3.2c-5.2 5.2-5.2 12.4 0 17.6" />
+    </>
+  ),
+  add: <path d="M12 5.5v13M5.5 12h13" />,
   alerts: <path d="M6 16.5V10.5a6 6 0 0 1 12 0v6l1.5 2h-15ZM10 21h4" />,
   appearance: (
     <>

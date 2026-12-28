@@ -316,6 +316,56 @@
   justify-self: start;
 }
 
+/* Kinds of devices to choose from */
+
+.device-choices {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  list-style: none;
+}
+
+.device-choices button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+@media (hover: hover) {
+  .device-choices button:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.device-choices button > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.device-choices strong {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.device-choices small {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.device-choices button > svg {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(-90deg);
+}
+
 /* Appearance */
 
 .theme-choice {
@@ -512,12 +562,13 @@
 }
 
 @media (width < 640px) {
-  .settings-body > .segments {
+  :is(.settings-body, .add-server) > .segments, .server-connection .more .segments {
     flex-wrap: wrap;
     justify-self: stretch;
+    width: auto;
   }
 
-  .settings-body > .segments span {
+  :is(.settings-body, .add-server) > .segments span, .server-connection .more .segments span {
     padding-inline: 8px;
   }
 
@@ -563,4 +614,33 @@
   .settings-sheet, .settings-body > * {
     animation: none;
   }
+}
+
+.brand-logo {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-logo > span {
+  display: grid;
+  height: 42px;
+  min-width: 42px;
+  place-items: center;
+}
+
+.brand-logo svg, .brand-logo img {
+  max-width: 120px;
+  max-height: 36px;
+  object-fit: contain;
+}
+
+.brand-logo > span svg {
+  height: 24px;
+  color: var(--text);
+}
+
+.brand-logo .brand-bars {
+  fill: var(--accent);
 }

@@ -1,14 +1,17 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/certificate"
+	"github.com/Mati-l33t/magirack/internal/control"
 	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/monitor"
 	"github.com/Mati-l33t/magirack/internal/nas"
@@ -17,13 +20,9 @@ import (
 )
 
 const (
-	// NASSetting is where the connection to a NAS with the program of MagiRack is
-	// saved. At first there was only OpenMediaVault.
-	NASSetting = "openmediavault"
-	// NASKeySetting holds the private SSH key for it and for the Docker servers.
-	NASKeySetting = "openmediavault-key"
-	// TrueNASSetting is where the connection to TrueNAS is saved, with its key. Only one NAS is connected at a time.
-	TrueNASSetting = "truenas"
+	// nasKeySetting holds the private SSH key for reading. All servers with the
+	// program of MagiRack have the same one, so the same commands prepare them.
+	nasKeySetting = "nas-key"
 
 	nasTestTimeout = 25 * time.Second
 
@@ -32,76 +31,90 @@ const (
 	leastSerious = 7
 )
 
+// SavedNAS returns the connected NAS and Docker servers.
+func SavedNAS(database *store.Store) ([]monitor.NASDevice, error) {
+	servers, err := database.NASServers()
+	if err != nil || len(servers) == 0 {
+		return nil, err
+	}
+	var key string
+	if _, err := database.Setting(nasKeySetting, &key); err != nil {
+		return nil, err
+	}
+	var devices []monitor.NASDevice
+	for _, server := range servers {
+		client, err := clientFor(server.Connection, key)
+		if err != nil {
+			return nil, err
+		}
+		devices = append(devices, monitor.NASDevice{ID: server.ID, Kind: server.Kind, Client: client})
+	}
+	return devices, nil
+}
+
+func clientFor(connection store.NASConnection, key string) (nas.Client, error) {
+	if connection.TrueNAS != nil {
+		return truenas.New(*connection.TrueNAS)
+	}
+	return linuxnas.New(*connection.Program, key)
+}
+
 // nasInfo never contains a private key.
 type nasInfo struct {
-	Connected bool `json:"connected"`
+	ID   int           `json:"id"`
+	Kind store.NASKind `json:"kind"`
 	// TrueNAS is true when it is read over its API, without a program on the server.
-	TrueNAS bool `json:"trueNAS"`
-	// Commands prepare the server. They contain the public key.
-	Commands  string   `json:"commands"`
+	TrueNAS   bool     `json:"trueNAS"`
 	Addresses []string `json:"addresses"`
 	// User and Fingerprint are only known for TrueNAS.
 	User        string `json:"user"`
 	Fingerprint string `json:"fingerprint"`
-	// System is empty until the server has answered.
+	// System, Name and Version are empty until the first report.
 	System  string           `json:"system"`
 	Name    string           `json:"name"`
 	Version string           `json:"version"`
 	Problem *monitor.Problem `json:"problem"`
 }
 
-// SavedNAS returns nil when no NAS is connected.
-func SavedNAS(database *store.Store) (nas.Client, error) {
-	var api truenas.Connection
-	if found, err := database.Setting(TrueNASSetting, &api); err != nil {
-		return nil, err
-	} else if found {
-		return truenas.New(api)
-	}
-	var connection linuxnas.Connection
-	if found, err := database.Setting(NASSetting, &connection); err != nil || !found {
-		return nil, err
-	}
-	var key string
-	if _, err := database.Setting(NASKeySetting, &key); err != nil {
-		return nil, err
-	}
-	return linuxnas.New(connection, key)
-}
-
-func (s *Server) nas(w http.ResponseWriter, _ *http.Request) {
-	info := nasInfo{Addresses: []string{}}
-	if err := s.describeNAS(&info); err != nil {
+func (s *Server) nasServers(w http.ResponseWriter, _ *http.Request) {
+	key, err := s.nasKey()
+	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	if current := s.Monitor.NAS(); current != nil {
-		info.System, info.Name, info.Version, info.Problem = current.System, current.Name, current.Version, current.Problem
+	var info struct {
+		// Commands prepare a server. They contain the public key.
+		Commands string    `json:"commands"`
+		Servers  []nasInfo `json:"servers"`
+	}
+	if info.Commands, err = linuxnas.SetupCommands(key); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	servers, err := s.Store.NASServers()
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	info.Servers = []nasInfo{}
+	for _, server := range servers {
+		info.Servers = append(info.Servers, s.describeNAS(server))
 	}
 	s.reply(w, http.StatusOK, info)
 }
 
-func (s *Server) describeNAS(info *nasInfo) error {
-	key, err := s.nasKey()
-	if err != nil {
-		return err
+func (s *Server) describeNAS(server store.NASServer) nasInfo {
+	info := nasInfo{ID: server.ID, Kind: server.Kind}
+	if api := server.Connection.TrueNAS; api != nil {
+		info.TrueNAS, info.User, info.Fingerprint = true, api.User, api.Fingerprint
+		info.Addresses = []string{strings.TrimSuffix(strings.TrimPrefix(api.URL, "https://"), ":443")}
+	} else {
+		info.Addresses = server.Connection.Program.Addresses
 	}
-	if info.Commands, err = linuxnas.SetupCommands(key); err != nil {
-		return err
+	if current := s.Monitor.NAS(server.ID); current != nil {
+		info.System, info.Name, info.Version, info.Problem = current.System, current.Name, current.Version, current.Problem
 	}
-	var api truenas.Connection
-	if info.TrueNAS, err = s.Store.Setting(TrueNASSetting, &api); err != nil {
-		return err
-	}
-	if info.TrueNAS {
-		info.Connected, info.User, info.Fingerprint = true, api.User, api.Fingerprint
-		info.Addresses = append(info.Addresses, strings.TrimSuffix(strings.TrimPrefix(api.URL, "https://"), ":443"))
-		return nil
-	}
-	var saved linuxnas.Connection
-	info.Connected, err = s.Store.Setting(NASSetting, &saved)
-	info.Addresses = append(info.Addresses, saved.Addresses...)
-	return err
+	return info
 }
 
 // nasKey creates the key when it is needed for the first time.
@@ -109,83 +122,121 @@ func (s *Server) nasKey() (string, error) {
 	s.keyMu.Lock()
 	defer s.keyMu.Unlock()
 	var key string
-	if found, err := s.Store.Setting(NASKeySetting, &key); found || err != nil {
+	if found, err := s.Store.Setting(nasKeySetting, &key); found || err != nil {
 		return key, err
 	}
 	key, err := linuxnas.NewKey()
 	if err != nil {
 		return "", err
 	}
-	return key, s.Store.SaveSetting(NASKeySetting, key)
+	return key, s.Store.SaveSetting(nasKeySetting, key)
 }
 
 // forgetKey makes sure that a server from before can never be read again, once
 // nothing that is connected needs the key.
 func (s *Server) forgetKey() error {
-	var program linuxnas.Connection
-	connected, err := s.Store.Setting(NASSetting, &program)
-	if err != nil || connected {
+	servers, err := s.Store.NASServers()
+	if err != nil {
 		return err
 	}
-	if servers, err := s.Store.DockerServers(); err != nil || len(servers) > 0 {
-		return err
+	for _, server := range servers {
+		if server.Connection.Program != nil {
+			return nil
+		}
 	}
-	return s.Store.DeleteSetting(NASKeySetting)
+	return s.Store.DeleteSetting(nasKeySetting)
 }
 
-// program reads the code from the setup commands and tests the connection. It
-// has replied when it returns false.
-func (s *Server) program(w http.ResponseWriter, r *http.Request) (connection linuxnas.Connection, client nas.Client, ok bool) {
-	var form struct{ Code string }
-	if !s.readForm(w, r, &form) {
-		return connection, nil, false
+// connectedNAS returns nil when no connected server fits.
+func (s *Server) connectedNAS(fits func(store.NASServer) bool) (*store.NASServer, error) {
+	servers, err := s.Store.NASServers()
+	if err != nil {
+		return nil, err
 	}
-	connection, err := linuxnas.ParseCode(form.Code)
+	for _, server := range servers {
+		if fits(server) {
+			return &server, nil
+		}
+	}
+	return nil, nil
+}
+
+// connectNAS adds a server with the program of MagiRack, or finds one again
+// that was connected before.
+func (s *Server) connectNAS(w http.ResponseWriter, r *http.Request) {
+	var form struct {
+		Code string
+		Kind store.NASKind
+		// Server is the number of a connected server that this one replaces.
+		Server *int
+	}
+	if !s.readForm(w, r, &form) {
+		return
+	}
+	if form.Kind != store.KindNAS && form.Kind != store.KindDocker {
+		s.reply(w, http.StatusBadRequest, failure{"this kind of server is not known"})
+		return
+	}
+	program, err := linuxnas.ParseCode(form.Code)
 	if err != nil {
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
-		return connection, nil, false
+		return
 	}
 	key, err := s.nasKey()
 	if err != nil {
 		s.internalError(w, err)
-		return connection, nil, false
+		return
 	}
-	if client, err = linuxnas.New(connection, key); err != nil {
+	client, err := linuxnas.New(program, key)
+	if err != nil {
 		s.internalError(w, err)
-		return connection, nil, false
+		return
 	}
 	if err := testNAS(r.Context(), client); err != nil {
 		s.Log.Warn("connecting to a server over SSH failed", "error", err)
 		s.reply(w, http.StatusBadGateway, failure{explainNAS(err)})
-		return connection, nil, false
+		return
 	}
-	return connection, client, true
+	connection := store.NASConnection{Program: &program}
+	other, err := s.connectedNAS(func(server store.NASServer) bool { return server.Connection.Identity() == connection.Identity() })
+	switch {
+	case err != nil:
+		s.internalError(w, err)
+	case other != nil && isCopy(program, *other.Connection.Program, s.Monitor.NAS(other.ID)):
+		s.reply(w, http.StatusConflict, sameKey(s.nasName(*other)))
+	case other != nil && other.Kind != form.Kind:
+		s.reply(w, http.StatusConflict, failure{"This server is already connected as " + kindName(other.Kind) + ". Disconnect it there first."})
+	case form.Server != nil:
+		s.moveNAS(w, *form.Server, form.Kind, connection, client)
+	default:
+		s.addNAS(w, form.Kind, connection, client)
+	}
 }
 
-// connectNAS connects a server with the program of MagiRack.
-func (s *Server) connectNAS(w http.ResponseWriter, r *http.Request) {
-	connection, client, ok := s.program(w, r)
-	if !ok {
-		return
+func kindName(kind store.NASKind) string {
+	if kind == store.KindDocker {
+		return "a Docker server"
 	}
-	if other, err := s.dockerWithKey(connection.HostKey); err != nil {
-		s.internalError(w, err)
-		return
-	} else if other != nil {
-		if isCopy(connection, other.Connection, s.Monitor.Docker(other.ID)) {
-			s.reply(w, http.StatusConflict, sameKey(s.dockerName(other.ID)))
-		} else {
-			s.reply(w, http.StatusConflict, failure{"This server is already connected as a Docker server. Disconnect it there first."})
-		}
-		return
+	return "a NAS"
+}
+
+func (s *Server) nasName(server store.NASServer) string {
+	if current := s.Monitor.NAS(server.ID); current != nil {
+		return cmp.Or(current.Name, kindName(server.Kind))
 	}
-	var before linuxnas.Connection
-	if _, err := s.Store.Setting(NASSetting, &before); err != nil {
-		s.internalError(w, err)
-		return
-	}
-	s.changeNAS(w, client, before.HostKey == connection.HostKey,
-		s.Store.SaveSetting(NASSetting, connection), s.Store.DeleteSetting(TrueNASSetting))
+	return kindName(server.Kind)
+}
+
+// isCopy tells whether a server with the host key of a connected one is another
+// server. Copies of a virtual machine have the same key, and one would take the
+// place of the other. When the connected one no longer answers, it has only moved.
+func isCopy(server, connected linuxnas.Connection, state *monitor.NAS) bool {
+	return !server.Shares(connected) && state != nil && state.Problem == nil
+}
+
+func sameKey(other string) failure {
+	return failure{"This server has the same SSH host key as " + other + ", which answers at another address. It is probably a copy. " +
+		"Give it a key of its own with \"rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart ssh\" and run the commands again."}
 }
 
 // trueNASForm has either the code from the setup commands or the details.
@@ -197,6 +248,9 @@ type trueNASForm struct {
 	Key     string
 	// Fingerprint is the certificate that the owner has checked.
 	Fingerprint string
+
+	// Server is the number of a connected server that this one replaces.
+	Server *int
 }
 
 func (f trueNASForm) connection() (truenas.Connection, error) {
@@ -215,18 +269,18 @@ func (s *Server) connectTrueNAS(w http.ResponseWriter, r *http.Request) {
 	if !s.readForm(w, r, &form) {
 		return
 	}
-	connection, err := form.connection()
+	api, err := form.connection()
 	if err != nil {
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
 		return
 	}
-	client, err := truenas.New(connection)
+	client, err := truenas.New(api)
 	if err != nil {
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
 		return
 	}
-	if connection.Fingerprint == "" {
-		fingerprint, trusted, err := certificate.Probe(r.Context(), connection.URL)
+	if api.Fingerprint == "" {
+		fingerprint, trusted, err := certificate.Probe(r.Context(), api.URL)
 		if err != nil {
 			s.reply(w, http.StatusBadGateway, failure{explainTrueNAS(nas.ErrUnreachable)})
 			return
@@ -241,14 +295,89 @@ func (s *Server) connectTrueNAS(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusBadGateway, failure{explainTrueNAS(err)})
 		return
 	}
-	var before truenas.Connection
-	if _, err := s.Store.Setting(TrueNASSetting, &before); err != nil {
+	connection := store.NASConnection{TrueNAS: &api}
+	// An address that is connected already can lead to another server by now.
+	known, err := s.connectedNAS(func(server store.NASServer) bool { return server.Connection.Identity() == connection.Identity() })
+	switch {
+	case err != nil:
+		s.internalError(w, err)
+	case form.Server != nil:
+		s.moveNAS(w, *form.Server, store.KindNAS, connection, client)
+	case known != nil:
+		s.moveNAS(w, known.ID, store.KindNAS, connection, client)
+	default:
+		s.addNAS(w, store.KindNAS, connection, client)
+	}
+}
+
+// moveNAS changes how a connected server is reached, for example after it got
+// another address or was installed again. Its names and its history stay.
+func (s *Server) moveNAS(w http.ResponseWriter, id int, kind store.NASKind, connection store.NASConnection, client nas.Client) {
+	server, err := s.connectedNAS(func(server store.NASServer) bool { return server.ID == id && server.Kind == kind })
+	if err != nil {
 		s.internalError(w, err)
 		return
 	}
-	// The key for the other systems goes too, so an old server can never be read again.
-	s.changeNAS(w, client, before.URL == connection.URL,
-		s.Store.SaveSetting(TrueNASSetting, connection), s.Store.DeleteSetting(NASSetting), s.forgetKey())
+	if server == nil {
+		s.reply(w, http.StatusNotFound, failure{monitor.ErrUnknownNAS.Error()})
+		return
+	}
+	other, err := s.connectedNAS(func(server store.NASServer) bool {
+		return server.ID != id && server.Connection.Identity() == connection.Identity()
+	})
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	if other != nil {
+		s.reply(w, http.StatusConflict, failure{"This is " + s.nasName(*other) + ", which is already connected."})
+		return
+	}
+	if !keepsIdentity(server.Connection, connection) {
+		if err := s.Control.DisableNAS(id); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
+	if err := s.Store.MoveNAS(id, connection); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	s.watchNAS(w, monitor.NASDevice{ID: id, Kind: kind, Client: client})
+}
+
+// keepsIdentity tells whether a server has proved to be the one from before.
+// Another one must not get the key for control.
+func keepsIdentity(before, now store.NASConnection) bool {
+	if before.TrueNAS == nil || now.TrueNAS == nil {
+		return before.Identity() == now.Identity()
+	}
+	if before.TrueNAS.Fingerprint != now.TrueNAS.Fingerprint {
+		return false
+	}
+	// Without a fingerprint, the certificate only proves who has the address.
+	return now.TrueNAS.Fingerprint != "" || before.TrueNAS.URL == now.TrueNAS.URL
+}
+
+func (s *Server) addNAS(w http.ResponseWriter, kind store.NASKind, connection store.NASConnection, client nas.Client) {
+	id, err := s.Store.ConnectNAS(kind, connection)
+	if err != nil {
+		s.internalError(w, err)
+		return
+	}
+	s.watchNAS(w, monitor.NASDevice{ID: id, Kind: kind, Client: client})
+}
+
+// watchNAS follows a server that was just saved, and replies with its number.
+func (s *Server) watchNAS(w http.ResponseWriter, device monitor.NASDevice) {
+	s.Monitor.ConnectNAS(device)
+	if err := s.LoadControl(); err != nil {
+		s.internalError(w, err)
+		return
+	}
+	s.reply(w, http.StatusOK, struct {
+		ID int `json:"id"`
+	}{device.ID})
 }
 
 // testNAS waits for the first report.
@@ -264,25 +393,6 @@ func testNAS(ctx context.Context, client nas.Client) error {
 		return nil
 	}
 	return err
-}
-
-// changeNAS starts to follow the NAS that was just saved. The log and the right
-// to control belong to the server from before, unless it is the same one.
-func (s *Server) changeNAS(w http.ResponseWriter, client nas.Client, same bool, saved ...error) {
-	err := errors.Join(saved...)
-	if err == nil && !same {
-		err = errors.Join(s.Control.DisableNAS(), s.Logbook.Forget())
-	}
-	if err != nil {
-		s.internalError(w, err)
-		return
-	}
-	s.Monitor.ConnectNAS(client)
-	if err := s.LoadControl(); err != nil {
-		s.internalError(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func explainNAS(err error) string {
@@ -313,41 +423,82 @@ func explainTrueNAS(err error) string {
 	}
 }
 
-func (s *Server) disconnectNAS(w http.ResponseWriter, _ *http.Request) {
-	// The keys go too, so an old server can never be read again.
-	err := errors.Join(
-		s.Control.DisableNAS(), s.Store.DeleteSetting(TrueNASSetting), s.Store.DeleteSetting(NASSetting),
-		s.forgetKey(), s.LoadControl(),
-	)
-	if err != nil {
+// withNAS finds the NAS or the Docker server that the address names.
+func (s *Server) withNAS(next func(w http.ResponseWriter, r *http.Request, id int)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.PathValue("server"))
+		if err != nil || s.Monitor.NAS(id) == nil {
+			s.reply(w, http.StatusNotFound, failure{monitor.ErrUnknownNAS.Error()})
+			return
+		}
+		next(w, r, id)
+	}
+}
+
+func (s *Server) disconnectNAS(w http.ResponseWriter, _ *http.Request, id int) {
+	if err := errors.Join(s.Store.DisconnectNAS(id), s.forgetKey(), s.LoadControl()); err != nil {
 		s.internalError(w, err)
 		return
 	}
-	s.Monitor.ConnectNAS(nil)
-	if err := s.Logbook.Forget(); err != nil {
+	s.Monitor.DisconnectNAS(id)
+	if err := s.Logbook.Forget(id); err != nil {
 		s.internalError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) nasControl(w http.ResponseWriter, _ *http.Request, id int) {
+	s.controlInfo(w, func() (control.Info, error) { return s.Control.NAS(id) })
+}
+
+// enableNASControl needs a code only for TrueNAS.
+func (s *Server) enableNASControl(w http.ResponseWriter, r *http.Request, id int) {
+	var form struct{ Code string }
+	if !s.readForm(w, r, &form) {
+		return
+	}
+	s.enableControl(w, r, func(ctx context.Context) error { return s.Control.EnableNAS(ctx, id, form.Code) })
+}
+
+func (s *Server) disableNASControl(w http.ResponseWriter, _ *http.Request, id int) {
+	s.changeControl(w, s.Control.DisableNAS(id))
+}
+
+func (s *Server) powerNAS(w http.ResponseWriter, r *http.Request, id int) {
+	var order nas.Order
+	if !s.readForm(w, r, &order) {
+		return
+	}
+	// Leaving the page must not end the order halfway.
+	if err := s.Control.PowerNAS(context.WithoutCancel(r.Context()), id, order, s.clientAddress(r)); err != nil {
+		s.refuseControl(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // nasLog returns the newest lines of the system log, or those before a time.
-func (s *Server) nasLog(w http.ResponseWriter, r *http.Request) {
-	lines, err := s.Logbook.Lines(logQuery(r))
+func (s *Server) nasLog(w http.ResponseWriter, r *http.Request, id int) {
+	lines, err := s.Logbook.Lines(id, logQuery(r))
 	s.recorded(w, lines, err)
 }
 
 // nasAppLog returns the newest lines of an app, or those before a time.
-func (s *Server) nasAppLog(w http.ResponseWriter, r *http.Request) {
+func (s *Server) nasAppLog(w http.ResponseWriter, r *http.Request, id int) {
 	ctx, cancel := context.WithTimeout(r.Context(), nasTestTimeout)
 	defer cancel()
-	lines, err := s.Monitor.NASAppLog(ctx, r.PathValue("app"))
-	if err != nil {
+	lines, err := s.Monitor.NASAppLog(ctx, id, r.PathValue("app"))
+	var refused nas.RefusedError
+	switch {
+	case errors.As(err, &refused):
+		s.reply(w, http.StatusBadGateway, failure{refused.Reason})
+	case err != nil:
 		s.Log.Error("reading the log of an app", "error", err)
-		s.reply(w, http.StatusBadGateway, failure{"The NAS does not send the log at the moment"})
-		return
+		s.reply(w, http.StatusBadGateway, failure{"The server does not send the log at the moment"})
+	default:
+		s.reply(w, http.StatusOK, choose(lines, logQuery(r)))
 	}
-	s.reply(w, http.StatusOK, choose(lines, logQuery(r)))
 }
 
 // choose does what the database does for the logs that are saved.
@@ -373,8 +524,8 @@ func logQuery(r *http.Request) store.LogQuery {
 	}
 }
 
-// nasStops lists when the NAS went down, and why if the log tells.
-func (s *Server) nasStops(w http.ResponseWriter, _ *http.Request) {
-	stops, err := s.Logbook.Stops()
+// nasStops lists when a NAS went down, and why if the log tells.
+func (s *Server) nasStops(w http.ResponseWriter, _ *http.Request, id int) {
+	stops, err := s.Logbook.Stops(id)
 	s.recorded(w, stops, err)
 }

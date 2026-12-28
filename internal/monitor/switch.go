@@ -230,10 +230,7 @@ func rackDevices(sample Sample) []rackDevice {
 			devices = append(devices, rackDevice{host.device(), host.Name, address, host.page()})
 		}
 	}
-	if sample.NAS != nil {
-		devices = append(devices, rackDevice{"nas", sample.NAS.Name, sample.NAS.address, pageNAS})
-	}
-	for _, server := range sample.Dockers {
+	for _, server := range slices.Concat(sample.NAS, sample.Dockers) {
 		devices = append(devices, rackDevice{server.Source(), server.Name, server.address, server.page()})
 	}
 	if sample.Firewall != nil {

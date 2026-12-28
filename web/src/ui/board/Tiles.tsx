@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode, SyntheticEvent } from 'react'
-import type { Container, FileSystem, HostStatus, NasDisk } from '../../data/types'
-import { guestPage, openNasItem, openPage } from '../../state/route'
+import type { BoxId, Container, FileSystem, HostStatus, NasDisk } from '../../data/types'
+import { guestPage, isNas, openNasItem, openPage } from '../../state/route'
 import { useAttention } from '../../state/useAttention'
 import { degrees, percent } from '../format'
 import { Meter } from '../Meter'
@@ -108,10 +108,10 @@ export function FileSystems({ systems, disks }: { systems: FileSystem[]; disks: 
   )
 }
 
-/** Containers of the NAS, or of the Docker server with this number. There they count as much as the VMs of Proxmox. */
-export function ContainerTiles({ server, containers }: { server: number; containers: Container[] }) {
+/** Containers of a NAS, or of a Docker server, where they count as much as the VMs of Proxmox. */
+export function ContainerTiles({ server, containers }: { server: BoxId; containers: Container[] }) {
   return (
-    <Tiles kind={server === 0 ? 'containers' : 'guests'}>
+    <Tiles kind={isNas(server) ? 'containers' : 'guests'}>
       {containers.map((container) => ({ ...container, shown: nameOf(container) })).map(({ id, name, shown, running, health, cpu }) => (
         <li key={id}>
           <button

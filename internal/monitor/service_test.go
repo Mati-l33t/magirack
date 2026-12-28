@@ -45,7 +45,7 @@ func TestDevicesWithoutAServer(t *testing.T) {
 			return false
 		}
 		sample := got.Samples[0]
-		return sample.Hosts != nil && len(sample.Hosts) == 0 && sample.UPS != nil && sample.NAS == nil
+		return sample.Hosts != nil && len(sample.Hosts) == 0 && sample.UPS != nil && len(sample.NAS) == 0
 	})
 	service.ConnectUPS(nil)
 	wait("nothing is left", func(got message) bool { return got.Type == "problem" && got.Problem.Setup })

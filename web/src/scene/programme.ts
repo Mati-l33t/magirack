@@ -5,7 +5,7 @@
 
 import type { Backups, DeviceId, Disk, HostTask, NeighbourId, Telemetry } from '../data/types'
 import { summarize, titleOf } from '../state/hosts'
-import { isServer } from '../state/route'
+import { isNas, isServer } from '../state/route'
 import { ago, bytes, clock, count, degrees, megabits, percent, span, volts, watts } from '../ui/format'
 import { heatRatio } from '../ui/heat'
 import type { Course, Fact, Line, Picture, Row, Tone } from './screenPicture'
@@ -31,7 +31,7 @@ export interface Material {
 export interface Turn {
   id: string
   /** Device whose page tells the same. */
-  about: 'server' | NeighbourId | null
+  about: 'server' | 'nas' | NeighbourId | null
   picture: Picture
 }
 
@@ -127,17 +127,17 @@ function network(material: Material): Picture | null {
 }
 
 /** The fullest places first. A place that several servers share is counted once. */
-function storage({ current: { hosts, nas, dockers } }: Material): Picture | null {
+function storage({ current: { hosts, nasServers, dockers } }: Material): Picture | null {
+  const single = nasServers.length === 1
   const places = [
-    ...(nas && !nas.problem ? nas.fileSystems : []),
-    ...dockers
+    ...[...nasServers, ...dockers]
       .filter(({ problem }) => !problem)
-      .flatMap((docker) => docker.fileSystems.map((system) => ({ ...system, name: `${docker.name} ${system.name}` }))),
+      .flatMap((server) => server.fileSystems.map((system) => (single && server === nasServers[0] ? system : { ...system, name: `${server.name} ${system.name}` }))),
     ...hosts.flatMap(({ storages }) => storages.filter(({ online }) => online)),
   ].filter(({ capacity }) => capacity > 0)
-  const single = places.filter(({ name, capacity }, index) => places.findIndex((other) => other.name === name && other.capacity === capacity) === index)
-  if (single.length === 0) return null
-  const rows = single
+  const different = places.filter(({ name, capacity }, index) => places.findIndex((other) => other.name === name && other.capacity === capacity) === index)
+  if (different.length === 0) return null
+  const rows = different
     .map(({ name, used, capacity }) => ({ name, share: used / capacity, detail: `${bytes(capacity - used)} free of ${bytes(capacity)}` }))
     .sort((a, b) => b.share - a.share)
     .slice(0, ROWS)
@@ -197,7 +197,7 @@ function battery(material: Material): Picture | null {
 }
 
 /** The warmest parts of the rack, for the heat view. */
-export function warmest({ hosts, nas, dockers, limits }: Telemetry): Picture | null {
+export function warmest({ hosts, nasServers, dockers, limits }: Telemetry): Picture | null {
   const several = hosts.length > 1
   const disks = (list: Disk[], place: string) =>
     list.flatMap(({ id, model, temperature }) => (temperature === null ? [] : [{ name: `Disk ${id.replace(/^Bay /, '')}`, detail: `${place}, ${model}`, temperature }]))
@@ -210,8 +210,7 @@ export function warmest({ hosts, nas, dockers, limits }: Telemetry): Picture | n
       })),
     ),
     ...hosts.flatMap((host) => disks(host.disks, titleOf(host))),
-    ...(nas ? disks(nas.disks, nas.name) : []),
-    ...dockers.flatMap((docker) => disks(docker.disks, docker.name)),
+    ...[...nasServers, ...dockers].flatMap((server) => disks(server.disks, server.name)),
   ]
   if (parts.length === 0) return null
   const rows = parts
@@ -245,15 +244,15 @@ interface Around {
 
 /** All pictures that have something to tell, in the order of their turns. */
 export function programme(material: Material, { opened, hasPanel }: Around): Turn[] {
-  const page = opened && (isServer(opened) ? 'server' : opened)
-  const { hosts, nas, dockers, firewall, switch: network, ups } = material.current
+  const page = opened && (isServer(opened) ? 'server' : isNas(opened) ? 'nas' : opened)
+  const { hosts, nasServers, dockers, firewall, switch: network, ups } = material.current
   const turns = [...(hasPanel || hosts.length === 0 ? [] : [{ id: 'summary', about: 'server' as const, draw: summary }]), ...TURNS].flatMap(({ id, about, draw }) => {
     const picture = about !== null && about === page ? null : draw(material)
     return picture ? [{ id, about, picture }] : []
   })
   if (turns.length > 0) return turns
   if (hosts.length > 0) return [{ id: 'summary', about: 'server', picture: summary(material) }]
-  const devices = [nas, ...dockers, firewall, network, ups].filter((device) => device !== null).length
+  const devices = [...nasServers, ...dockers, firewall, network, ups].filter((device) => device !== null).length
   const picture: Picture = { kind: 'tally', title: 'Connected', value: count(devices), note: 'No Proxmox server yet', tone: 'text', marks: [], rows: [] }
   return [{ id: 'summary', about: null, picture }]
 }

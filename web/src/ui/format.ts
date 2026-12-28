@@ -4,6 +4,12 @@ const number = (value: number, digits = 0) =>
   value.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
 export const percent = (ratio: number) => `${number(ratio * 100)}%`
+/** Share of the time in which something worked. Only without any problem it says 100%. */
+export function availability(share: number) {
+  const digits = share >= 0.999 ? 2 : 1
+  const rounded = Math.floor(share * 100 * 10 ** digits) / 10 ** digits
+  return share === 1 ? '100%' : `${number(rounded, digits)}%`
+}
 /** Short times with one digit more. */
 export const milliseconds = (value: number) => `${number(value, value < 20 ? 1 : 0)} ms`
 export const watts = (value: number) => `${number(value)} W`

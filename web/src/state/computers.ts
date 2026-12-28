@@ -1,8 +1,8 @@
 import { EMPTY_HOST } from '../data/empty'
-import type { DeviceId, DockerId, DockerStatus, HostStatus, ServerId, Telemetry } from '../data/types'
+import type { DeviceId, DockerId, HostStatus, NasStatus, ServerId, Telemetry } from '../data/types'
 import { useMemo } from 'react'
 import { findHost, useServers } from './hosts'
-import { findDocker, useDockers } from './nas'
+import { findNas, useDockers } from './nas'
 import { dockerDevice, isDocker, isServer, serverOf } from './route'
 
 /** A Proxmox or a Docker server. They look the same in the rack. */
@@ -10,7 +10,7 @@ export type ComputerId = ServerId | DockerId
 
 export const isComputer = (device: DeviceId): device is ComputerId => isServer(device) || isDocker(device)
 
-const asHost = (docker: DockerStatus): HostStatus => ({
+const asHost = (docker: NasStatus): HostStatus => ({
   ...EMPTY_HOST,
   id: dockerDevice(docker.id),
   name: docker.name,
@@ -23,9 +23,9 @@ const asHost = (docker: DockerStatus): HostStatus => ({
 })
 
 /** The rack reads the values on every frame, and a sample never changes. */
-const known = new WeakMap<DockerStatus, HostStatus>()
+const known = new WeakMap<NasStatus, HostStatus>()
 
-function readDocker(docker: DockerStatus) {
+function readDocker(docker: NasStatus) {
   const host = known.get(docker) ?? asHost(docker)
   known.set(docker, host)
   return host
@@ -34,7 +34,7 @@ function readDocker(docker: DockerStatus) {
 /** What the rack shows of a computer, or nothing while it is not connected. */
 export function findComputer(telemetry: Telemetry, id: ComputerId): HostStatus | undefined {
   if (isServer(id)) return findHost(telemetry, serverOf(id))
-  const docker = findDocker(telemetry, id)
+  const docker = findNas(telemetry, id)
   return docker && readDocker(docker)
 }
 

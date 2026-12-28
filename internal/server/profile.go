@@ -52,7 +52,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveNASProfile changes the name, icon and links of a container or machine on
-// the NAS or a Docker server.
+// a NAS or a Docker server.
 func (s *Server) saveNASProfile(w http.ResponseWriter, r *http.Request) {
 	var form struct {
 		store.NASItem

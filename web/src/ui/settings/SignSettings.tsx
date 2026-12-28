@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { source } from '../../data/source'
-import type { DeviceId, NeighbourId } from '../../data/types'
+import type { DeviceId, NasStatus, NeighbourId } from '../../data/types'
 import { useApp } from '../../state/app'
-import { dockerDevice, dockerOf, isDocker, isServer, serverDevice, serverOf } from '../../state/route'
-import { LONGEST_SIGN, USUAL_SERVER_SIGN, usualSignOf } from '../../state/signs'
+import { usualNameOf } from '../../state/nas'
+import { dockerDevice, isBox, isServer, nasDevice, numberOf, serverDevice, serverOf } from '../../state/route'
+import { LONGEST_SIGN, USUAL_SERVER_SIGN, USUAL_SIGNS } from '../../state/signs'
+import { useIsOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
 
-const NAMES: Record<NeighbourId, string> = { switch: 'Network switch', firewall: 'pfSense', nas: 'NAS', ups: 'UPS' }
+const NAMES: Record<NeighbourId, string> = { switch: 'Network switch', firewall: 'pfSense', ups: 'UPS' }
 
 interface Row {
   id: DeviceId
@@ -20,10 +22,17 @@ interface Row {
 function useRows(): Row[] {
   const integrations = useApp((state) => state.integrations)
   const current = useTelemetry((state) => state.current)
-  const { hosts, dockers, signs } = current
+  const { hosts, nasServers, dockers, signs } = current
   const single = hosts.length === 1
   const neighbours = (ids: NeighbourId[]) =>
-    ids.filter((id) => integrations[id]).map((id) => ({ id, name: NAMES[id], saved: signs[id], usual: usualSignOf(current, id) }))
+    ids.filter((id) => integrations[id]).map((id) => ({ id, name: NAMES[id], saved: signs[id], usual: USUAL_SIGNS[id] }))
+  const boxes = (kind: string, deviceOf: typeof nasDevice | typeof dockerDevice, servers: NasStatus[]) =>
+    servers.map(({ id, name, sign }) => ({
+      id: deviceOf(id),
+      name: servers.length === 1 ? kind : `${kind}, ${name}`,
+      saved: sign,
+      usual: usualNameOf(current, deviceOf(id)),
+    }))
   return [
     ...neighbours(['switch', 'firewall']),
     ...hosts.map(({ id, name, sign }) => ({
@@ -32,13 +41,9 @@ function useRows(): Row[] {
       saved: sign,
       usual: single ? USUAL_SERVER_SIGN : name,
     })),
-    ...dockers.map(({ id, name, sign }) => ({
-      id: dockerDevice(id),
-      name: dockers.length === 1 ? 'Docker' : `Docker, ${name}`,
-      saved: sign,
-      usual: dockers.length === 1 ? 'Docker' : name,
-    })),
-    ...neighbours(['nas', 'ups']),
+    ...boxes('Docker', dockerDevice, dockers),
+    ...boxes('NAS', nasDevice, nasServers),
+    ...neighbours(['ups']),
   ]
 }
 
@@ -46,6 +51,7 @@ function useRows(): Row[] {
 export function SignSettings() {
   const { signs: shown, setSigns } = useApp()
   const rows = useRows()
+  const owner = useIsOwner()
   const saved = useTelemetry((state) => state.current.signs)
   const [changes, setChanges] = useState<Partial<Record<DeviceId, string>>>({})
   const [busy, setBusy] = useState(false)
@@ -55,17 +61,17 @@ export function SignSettings() {
     event.preventDefault()
     setBusy(true)
     const servers: Record<string, string> = {}
-    const dockers: Record<number, string> = {}
+    const nas: Record<number, string> = {}
     const signs = { ...saved }
     for (const { id } of rows) {
       const text = changes[id]
       if (text === undefined) continue
       if (isServer(id)) servers[serverOf(id)] = text
-      else if (isDocker(id)) dockers[dockerOf(id)] = text
+      else if (isBox(id)) nas[numberOf(id)] = text
       else signs[id] = text
     }
     try {
-      await source.saveSigns({ ...signs, servers, dockers })
+      await source.saveSigns({ ...signs, servers, nas })
       setMessage({ text: 'Saved. The rack shows the new names.', failed: false })
     } catch (problem) {
       setMessage({ text: (problem as Error).message, failed: true })
@@ -82,7 +88,7 @@ export function SignSettings() {
         </span>
         <input type="checkbox" role="switch" checked={shown} onChange={(event) => setSigns(event.target.checked)} />
       </label>
-      {shown && rows.length > 0 && (
+      {owner && shown && rows.length > 0 && (
         <form onSubmit={save}>
           {rows.map(({ id, name, saved: text, usual }) => (
             <label key={id}>

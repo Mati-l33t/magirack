@@ -13,7 +13,9 @@ type Report struct {
 	// Program is the version of the program on the NAS, if there is one. The first ones did not send it.
 	Program int `json:"program"`
 	// Outdated means that this app has a newer program for the NAS.
-	Outdated  bool    `json:"-"`
+	Outdated bool `json:"-"`
+	// AppLogs means that the server also sends what its apps write.
+	AppLogs   bool    `json:"-"`
 	Processor string  `json:"processor"`
 	Cores     int     `json:"cores"`
 	Kernel    string  `json:"kernel"`
@@ -44,7 +46,15 @@ type Report struct {
 	Log []LogLine `json:"log"`
 }
 
-// LogLine is one entry of the system log.
+// Levels of log lines, by the numbers of syslog.
+const (
+	LevelError   = 3
+	LevelWarning = 4
+	LevelNotice  = 5
+	LevelInfo    = 6
+)
+
+// LogLine is one entry of the system log or of the log of an app.
 type LogLine struct {
 	// Time is in microseconds.
 	Time int64 `json:"time"`

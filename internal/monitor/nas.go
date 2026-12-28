@@ -219,73 +219,60 @@ type ImageChecker interface {
 	Version(image images.Image) string
 }
 
-// NASLog keeps the system log of the NAS.
+// NASLog keeps the system logs of the NAS.
 type NASLog interface {
-	// Receive gets every report. It returns true for a day after the NAS went
-	// down without a shutdown.
-	Receive(report nas.Report) bool
+	// Receive gets every report of a NAS by its number. It returns true for a day
+	// after the NAS went down without a shutdown.
+	Receive(server int, report nas.Report) bool
 }
 
-// nasWatcher follows a NAS or a Docker server.
+// nasWatcher follows a NAS or a Docker server until it is closed.
 type nasWatcher struct {
 	follower[NAS]
-	source  string
-	icons   IconFinder
+	device NASDevice
+	icons  IconFinder
+	// images and logbook can be nil.
 	images  ImageChecker
 	logbook NASLog
 
 	// found holds the icons by image and name.
 	found    map[string]string
 	iconsDue time.Time
-
-	clientMu sync.Mutex
-	client   nas.Client
 }
 
 // ErrNoAppLogs is for a NAS that keeps the logs of its apps to itself.
 var ErrNoAppLogs = errors.New("this NAS does not share the logs of its apps")
 
-// newNASWatcher needs what the owner calls such a server, for example "NAS". Images can be nil.
-func newNASWatcher(name, source string, icons IconFinder, images ImageChecker, log *slog.Logger) *nasWatcher {
+func newNASWatcher(device NASDevice, icons IconFinder, images ImageChecker, log *slog.Logger) *nasWatcher {
+	name := device.name()
 	return &nasWatcher{
 		follower: follower[NAS]{
-			name: "the " + name, log: log.With("device", source), describe: func(err error) string { return describeNAS(name, err) },
+			name: "the " + name, log: log.With("device", device.source()), describe: func(err error) string { return describeNAS(name, err) },
 			problem: func(nas *NAS) **Problem { return &nas.Problem },
 		},
-		source: source,
+		device: device,
 		icons:  icons,
 		images: images,
 		found:  map[string]string{},
 	}
 }
 
-// connect replaces the server. A nil client disconnects.
-func (w *nasWatcher) connect(client nas.Client) {
-	if client == nil {
-		w.setClient(nil)
-		w.disconnect()
-		if w.images != nil {
-			w.images.Track(w.source, nil)
-		}
-		return
-	}
+func (w *nasWatcher) start() {
 	empty := emptyNAS()
-	empty.System = client.System()
-	w.setClient(client)
-	w.follow(empty, func(ctx context.Context) error { return w.watch(ctx, client) })
+	empty.System = w.device.Client.System()
+	w.follow(empty, w.watch)
 }
 
-func (w *nasWatcher) setClient(client nas.Client) {
-	w.clientMu.Lock()
-	defer w.clientMu.Unlock()
-	w.client = client
+func (w *nasWatcher) close() {
+	w.disconnect()
+	if w.images != nil {
+		w.images.Track(w.device.source(), nil)
+	}
 }
 
-// appLog asks the NAS what an app wrote lately.
+// appLog asks the server what an app wrote lately.
 func (w *nasWatcher) appLog(ctx context.Context, name string) ([]nas.LogLine, error) {
-	w.clientMu.Lock()
-	client, able := w.client.(nas.AppLogs)
-	w.clientMu.Unlock()
+	client, able := w.device.Client.(nas.AppLogs)
 	if !able {
 		return nil, ErrNoAppLogs
 	}
@@ -299,15 +286,13 @@ func emptyNAS() *NAS {
 	}
 }
 
-func (w *nasWatcher) watch(ctx context.Context, client nas.Client) error {
+func (w *nasWatcher) watch(ctx context.Context) error {
 	var background sync.WaitGroup
 	defer background.Wait()
-	_, appLogs := client.(nas.AppLogs)
-	return client.Watch(ctx, func(address string, report nas.Report) {
+	return w.device.Client.Watch(ctx, func(address string, report nas.Report) {
 		nas := convert(address, report, w.knownIcons())
-		nas.AppLogs = appLogs
 		if w.logbook != nil {
-			nas.Crashed = w.logbook.Receive(report)
+			nas.Crashed = w.logbook.Receive(w.device.ID, report)
 		}
 		w.findUpdates(report, nas)
 		w.receive(nas)
@@ -333,7 +318,7 @@ func (w *nasWatcher) findUpdates(report nas.Report, nas *NAS) {
 		nas.Containers[index].Update, nas.Containers[index].Version = w.images.Find(image), w.images.Version(image)
 		list = append(list, image)
 	}
-	w.images.Track(w.source, list)
+	w.images.Track(w.device.source(), list)
 }
 
 // knownIcons returns a map that is never modified.
@@ -414,7 +399,7 @@ func convert(address string, report nas.Report, icons map[string]string) *NAS {
 	nas.Updates = report.Updates
 	nas.Restart = report.Restart
 	nas.Logs = report.Log != nil
-	nas.Outdated = report.Outdated
+	nas.Outdated, nas.AppLogs = report.Outdated, report.AppLogs
 	nas.DockerSilent = report.DockerSilent
 
 	for _, entry := range report.FileSystems {

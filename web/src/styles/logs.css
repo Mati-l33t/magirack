@@ -47,6 +47,10 @@
   border-left: 3px solid var(--tone);
 }
 
+.log-lines [data-named='false'] li {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
 .log-lines li[data-level='warning'] {
   --tone: var(--warning);
 }

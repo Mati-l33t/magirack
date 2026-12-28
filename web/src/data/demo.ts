@@ -2,6 +2,7 @@ import { demoAttention, demoLimits } from './demoAlerts'
 import { demoDetails } from './demoFirewall'
 import { DEMO_DOCKER, demoDocker, demoNas } from './demoNas'
 import { demoUps } from './demoUps'
+import { demoWebsites } from './demoWebsites'
 import type { App, DeviceId, Disk, FirewallStatus, Guest, HostStatus, Profile, SeenDevice, SignChanges, SwitchPort, Telemetry, Update } from './types'
 import { wave } from './wave'
 
@@ -156,9 +157,9 @@ const profiles = new Map<string, Profile>([
 
 export const setDemoProfile = (key: string, profile: Profile) => void profiles.set(key, profile)
 
-let signs: SignChanges = { servers: {}, dockers: {}, nas: '', firewall: '', switch: '', ups: '' }
+let signs: SignChanges = { servers: {}, nas: {}, firewall: '', switch: '', ups: '' }
 
-export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers }, dockers: { ...signs.dockers, ...changed.dockers } })
+export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers }, nas: { ...signs.nas, ...changed.nas } })
 
 const powerChanges = new Map<string, { running: boolean; since: number }[]>()
 
@@ -346,8 +347,8 @@ export function sampleDemo(time: number): Telemetry {
   return {
     time,
     hosts: hosts.map((host, position) => demoHost(time, host, position)),
-    nas: demoNas(time, nasDisks),
-    dockers: [demoDocker(time, signs.dockers[DEMO_DOCKER] ?? '')],
+    nasServers: [demoNas(time, nasDisks, signs.nas[0] ?? '')],
+    dockers: [demoDocker(time, signs.nas[DEMO_DOCKER] ?? '')],
     firewall: demoFirewall(time),
     switch: {
       name: 'switch',
@@ -358,9 +359,9 @@ export function sampleDemo(time: number): Telemetry {
       powerTotal: 170,
       problem: null,
     },
-    control: { nas: true },
     ups: demoUps(time),
-    signs: { nas: signs.nas, firewall: signs.firewall, switch: signs.switch, ups: signs.ups },
+    websites: demoWebsites(time),
+    signs: { firewall: signs.firewall, switch: signs.switch, ups: signs.ups },
     limits: demoLimits(),
     attention: demoAttention(time),
   }

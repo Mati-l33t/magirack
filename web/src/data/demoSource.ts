@@ -18,7 +18,7 @@ import { pastTasks, powerTask } from './demoTasks'
 import type { DemoTask } from './demoTasks'
 import { demoPowerCuts } from './demoUps'
 import type { Source, StoredRange } from './source'
-import type { Backups, BackupResult, ConnectionInfo, Guest, HistoryPoint, PowerAction, Telemetry } from './types'
+import type { Backups, BackupResult, ConnectionInfo, Guest, HistoryPoint, NasInfo, NasKind, NasStatus, PowerAction, Telemetry } from './types'
 
 const INTERVAL = 1000
 const LIVE_SAMPLES = 300
@@ -49,10 +49,10 @@ function history(range: StoredRange, read: (sample: Telemetry) => Omit<HistoryPo
 }
 
 /** The same values that the server records. */
-function recordedValues({ hosts, nas: storage, dockers, firewall, ups }: Telemetry, device: string): Partial<Record<string, number>> {
+function recordedValues({ hosts, nasServers, dockers, firewall, ups, websites }: Telemetry, device: string): Partial<Record<string, number>> {
   const known = (values: Record<string, number | null | undefined>) =>
     Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] => entry[1] != null))
-  const nas = device === 'nas' ? storage : dockers.find(({ id }) => `docker/${id}` === device)
+  const nas = device === 'nas' ? nasServers[0] : dockers.find(({ id }) => `docker/${id}` === device)
   if (nas) {
     return known({ cpu: nas.cpu, memory: nas.memoryUsed, temperature: nas.temperature, used: nas.used, received: nas.received, sent: nas.sent })
   }
@@ -60,6 +60,8 @@ function recordedValues({ hosts, nas: storage, dockers, firewall, ups }: Telemet
     return known({ cpu: firewall?.cpu, download: firewall?.download, upload: firewall?.upload, blocked: firewall?.blockedPerMinute, states: firewall?.states, delay: firewall?.details?.gateways[0]?.delay, temperature: firewall?.details?.temperature })
   }
   if (device === 'ups') return known({ charge: ups?.charge, load: ups?.load, power: ups?.power, voltage: ups?.voltage })
+  const website = websites.find(({ id }) => device === `website/${id}`)
+  if (website) return { up: website.problem ? 0 : 1 }
   const host = hosts.find(({ id }) => id === device)
   return known({ temperature: host?.cpuTemperatures.length ? Math.max(...host.cpuTemperatures) : null, power: host?.power })
 }
@@ -147,6 +149,14 @@ const refuse = async () => {
   throw new Error('This is not possible in the demo')
 }
 
+function nasConnections(): NasInfo {
+  const { nasServers, dockers } = sampleDemo(now())
+  const describe = (kind: NasKind) => ({ id, system = '', name, version, problem }: NasStatus) => ({
+    id, kind, trueNAS: false, addresses: [`192.0.2.${20 + id}`], user: '', fingerprint: '', system, name, version, problem,
+  })
+  return { commands: '', servers: [...nasServers.map(describe('nas')), ...dockers.map(describe('docker'))] }
+}
+
 export const demoSource: Source = {
   connect: (events) => {
     const start = now()
@@ -216,6 +226,7 @@ export const demoSource: Source = {
   setImageUpdates: async () => {},
   checkImages: refuse,
   saveSigns: async (signs) => setDemoSigns(signs),
+  saveBrand: async () => {},
   searchIcons,
   uploadIcon: async (file) => {
     const url = URL.createObjectURL(file)
@@ -226,9 +237,9 @@ export const demoSource: Source = {
   connections: async () => connections(),
   connectServer: refuse,
   disconnectServer: refuse,
-  nas: refuse,
-  nasLog: async (query) => demoLog(query, now()),
-  nasAppLog: async () => [],
+  nas: async () => nasConnections(),
+  nasLog: async (_server, query) => demoLog(query, now()),
+  appLog: async () => [],
   nasStops: async () => demoStops(now()),
   connectNas: refuse,
   connectTrueNas: refuse,
@@ -240,17 +251,15 @@ export const demoSource: Source = {
   ups: refuse,
   connectUps: refuse,
   disconnectUps: refuse,
+  websites: async () => sampleDemo(now()).websites.map(({ id, name, address }) => ({ id, name, url: address })),
+  addWebsite: refuse,
+  changeWebsite: refuse,
+  removeWebsite: refuse,
   powerCuts: async () => demoPowerCuts(now()),
   packets: async (query) => demoPackets(query, now()),
   packetTotals: async () => demoPacketTotals(now()),
   firewallLog: async (query, topic) => demoFirewallLog(query, topic, now()),
   powerGuest,
-  dockers: async () => ({
-    commands: '',
-    servers: sampleDemo(now()).dockers.map(({ id, system = '', name, version, problem }) => ({ id, addresses: [`192.0.2.${20 + id}`], system, name, version, problem })),
-  }),
-  connectDocker: refuse,
-  disconnectDocker: refuse,
   powerNasItem: async (item, action) => {
     await wait(powerTask(action).seconds)
     setDemoNasPower(item, endsRunning(action))

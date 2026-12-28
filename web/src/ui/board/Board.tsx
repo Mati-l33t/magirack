@@ -5,6 +5,7 @@ import { useIdle } from '../../state/display'
 import { prefersReducedMotion } from '../../state/motion'
 import { openBoard, openPage, openRoute, openSettings, setWall } from '../../state/route'
 import type { BoardId } from '../../state/route'
+import { useIsOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
 import { useRackAttention } from '../../state/useAttention'
 import { useNow } from '../../state/useNow'
@@ -64,13 +65,16 @@ function Content({ board }: { board: BoardId }) {
   const ready = useTelemetry((state) => state.ready)
   const problem = useTelemetry((state) => state.problem)
   const devices = useBoardDevices()
+  const owner = useIsOwner()
   if (problem?.setup) {
     return (
       <div className="board-empty">
         <p>Nothing is connected yet</p>
-        <button type="button" className="button primary" onClick={() => openSettings('proxmox')}>
-          Connect Proxmox
-        </button>
+        {owner && (
+          <button type="button" className="button primary" onClick={() => openSettings('add')}>
+            Add a device
+          </button>
+        )}
       </div>
     )
   }

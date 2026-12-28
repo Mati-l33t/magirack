@@ -1,6 +1,6 @@
 /* The list of alerts */
 
-.alert-settings {
+.page-settings {
   margin-left: auto;
 }
 
@@ -239,6 +239,11 @@
   justify-self: start;
 }
 
+.target-fields {
+  display: grid;
+  gap: 14px 12px;
+}
+
 .alert-target {
   display: grid;
   align-items: center;
@@ -310,6 +315,28 @@
   font-variant-numeric: tabular-nums;
   font-weight: 580;
   text-align: center;
+}
+
+@media (width >= 640px) {
+  .target-fields[data-service='email'] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .target-fields[data-service='email'] .field {
+    grid-column: span 3;
+  }
+
+  .target-fields[data-service='email'] [data-field='to'] {
+    grid-column: 1 / -1;
+  }
+
+  .target-fields[data-service='email'] [data-field='address'] {
+    grid-column: span 5;
+  }
+
+  .target-fields[data-service='email'] [data-field='port'] {
+    grid-column: span 1;
+  }
 }
 
 @media (width < 640px) {

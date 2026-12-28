@@ -6,6 +6,7 @@ import { useFrameEdge, useFrameSize } from '../state/frame'
 import { useOpenedHost } from '../state/hosts'
 import { useRelease } from '../state/release'
 import { isServer, openSettings } from '../state/route'
+import { useIsOwner } from '../state/session'
 import { useTelemetry } from '../state/telemetry'
 import { moment } from './format'
 import { CloseIcon, HeatIcon } from './icons'
@@ -34,13 +35,16 @@ function Welcome() {
   const card = useRef<HTMLElement>(null)
   // On small windows the rack moves up, so that the card does not hide it.
   useFrameEdge(useWindowFits(isNarrow) ? card : NO_BAR, 'bottom')
+  const owner = useIsOwner()
   return (
     <section ref={card} className="welcome">
       <h2>Your rack is ready</h2>
-      <p>Connect your Proxmox server to fill it with live data.</p>
-      <button type="button" className="button primary" onClick={() => openSettings('proxmox')}>
-        Connect Proxmox
-      </button>
+      <p>{owner ? 'Connect your first device to fill it with live data.' : 'Nothing is connected yet.'}</p>
+      {owner && (
+        <button type="button" className="button primary" onClick={() => openSettings('add')}>
+          Add a device
+        </button>
+      )}
     </section>
   )
 }
@@ -50,7 +54,7 @@ export function StatusBar() {
   const lost = useTelemetry((state) => state.problem)
   const opened = useOpenedHost()
   const problem = lost ?? opened?.problem
-  const { heat, toggleHeat, selected, board, alerts } = useApp()
+  const { heat, toggleHeat, selected, board, panel } = useApp()
   const covered = useApp(coversRack)
   const { left, bottom, timeline } = useFrameSize()
   const welcomes = Boolean(problem?.setup) && !selected
@@ -60,7 +64,7 @@ export function StatusBar() {
   return (
     <footer
       className="statusbar"
-      data-page={selected !== null || alerts}
+      data-page={selected !== null || panel !== null}
       data-fullscreen={covered}
       style={{ '--covered-left': `${left}px`, '--covered-bottom': `${welcomes ? 0 : bottom + timeline}px` } as CSSProperties}
     >

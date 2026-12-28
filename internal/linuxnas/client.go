@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -17,7 +18,10 @@ import (
 )
 
 // Program is the version of the program that this app installs on the server.
-const Program = 5
+const Program = 6
+
+// logProgram is the first program that sends the logs of containers.
+const logProgram = 6
 
 const (
 	dialTimeout = 10 * time.Second
@@ -30,6 +34,10 @@ const (
 type Client struct {
 	connection Connection
 	config     *ssh.ClientConfig
+
+	mu sync.Mutex
+	// logs is nil while there is no connection.
+	logs *containerLogs
 }
 
 func New(connection Connection, key string) (*Client, error) {
@@ -75,6 +83,12 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 	}
 	defer client.Close()
 	defer context.AfterFunc(ctx, func() { client.Close() })()
+	logs := newContainerLogs(client)
+	c.setLogs(logs)
+	defer func() {
+		c.setLogs(nil)
+		logs.close()
+	}()
 
 	session, err := client.NewSession()
 	if err != nil {
@@ -84,7 +98,8 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 	if err != nil {
 		return err
 	}
-	// The server ignores this name, because the key belongs to one command.
+	// The server ignores this name, because the key belongs to one command. It
+	// sends reports when it gets no input.
 	if err := session.Start("report"); err != nil {
 		return fmt.Errorf("%w: %w", nas.ErrReport, err)
 	}
@@ -106,14 +121,32 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 			return fmt.Errorf("%w: %w", nas.ErrReport, err)
 		}
 		bounds.Clamp(&report)
-		report.Outdated = report.Program < Program
+		report.Outdated, report.AppLogs = report.Program < Program, report.Program >= logProgram
 		if report.System == "" {
 			// The first programs only knew this system.
 			report.System = nas.OpenMediaVault
 		}
+		logs.know(report)
 		received(address, report)
 	}
 	return firstError(ctx.Err(), fmt.Errorf("%w: %w", nas.ErrReport, firstError(lines.Err(), errors.New("it stopped"))))
+}
+
+func (c *Client) setLogs(logs *containerLogs) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.logs = logs
+}
+
+// AppLog returns what a container wrote lately. It uses the connection of Watch.
+func (c *Client) AppLog(ctx context.Context, name string) ([]nas.LogLine, error) {
+	c.mu.Lock()
+	logs := c.logs
+	c.mu.Unlock()
+	if logs == nil {
+		return nil, nas.ErrUnreachable
+	}
+	return logs.read(ctx, name)
 }
 
 // oddValue tells whether only a part of the report could not be read. The rest

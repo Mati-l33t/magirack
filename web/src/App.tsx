@@ -18,6 +18,7 @@ import { StatusBar } from './ui/StatusBar'
 import { Timeline } from './ui/Timeline'
 import { TopBar } from './ui/TopBar'
 import { Vitals } from './ui/Vitals'
+import { WebsitesPage } from './ui/WebsitesPage'
 
 /** The sign-in form waits for the rack, so that both appear together. After this time it comes alone. */
 const PATIENCE_MS = 10_000
@@ -31,7 +32,7 @@ export default function App() {
   const ready = useTelemetry((state) => state.ready)
   const open = useSession((state) => state.phase === 'open')
   const wallBoard = useApp((state) => state.wall && state.board !== null)
-  const showsVitals = useApp((state) => state.selected === null && state.board === null && !state.alerts) && ready
+  const showsVitals = useApp((state) => state.selected === null && state.board === null && state.panel === null) && ready
   const checking = useSession((state) => state.phase === 'checking')
   // The overview on a display on the wall does not load the rack before somebody looks at it.
   const [rack, setRack] = useState(false)
@@ -76,6 +77,7 @@ export default function App() {
           <Board />
           <DevicePage />
           <AlertsPage />
+          <WebsitesPage />
           <Timeline />
           <GuestDialog />
           <SettingsPage />

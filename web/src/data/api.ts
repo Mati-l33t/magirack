@@ -1,3 +1,5 @@
+import type { Brand } from './types'
+
 export class ApiError extends Error {
   readonly status: number
   /** Certificate to compare before connecting. */
@@ -83,6 +85,9 @@ export const startSession = async (path: 'login' | 'setup', body: object) => {
 export interface SessionInfo {
   setupNeeded: boolean
   signedIn: boolean
+  /** This login can look and nothing else. */
+  viewOnly: boolean
+  brand: Brand
   docker: boolean
 }
 

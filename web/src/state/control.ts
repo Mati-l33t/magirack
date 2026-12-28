@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { source } from '../data/source'
 import type { Guest, NasItem, PowerAction, Telemetry } from '../data/types'
 import { findGuest } from './hosts'
-import { findNas, nasOfNumber } from './nas'
+import { findNas } from './nas'
 import { useTelemetry } from './telemetry'
 
 /** The live data follows a finished action after a moment. */
@@ -59,7 +59,7 @@ export const guestTarget = (key: string) => `guest ${key}`
 export const nasItemKey = ({ server, kind, name }: NasItem) => `${server} ${kind} ${name}`
 
 export function findNasItem(telemetry: Telemetry, { server, kind, name }: NasItem) {
-  const nas = findNas(telemetry, nasOfNumber(server))
+  const nas = findNas(telemetry, server)
   if (kind === 'container') return nas?.containers.find((container) => container.name === name)
   return nas?.machines.find((machine) => machine.name === name && machine.kind === kind)
 }

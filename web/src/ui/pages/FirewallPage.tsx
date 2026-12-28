@@ -12,9 +12,9 @@ import { FirewallVpn } from './firewall/FirewallVpn'
 const VPN: PageSection = { id: 'vpn', name: 'VPN', body: FirewallVpn }
 const SECTIONS: PageSection[] = [
   { id: '', name: 'Overview', body: FirewallOverview },
-  { id: 'traffic', name: 'Firewall log', body: FirewallTraffic },
+  { id: 'traffic', name: 'Firewall log', body: FirewallTraffic, ownerOnly: true },
   { id: 'devices', name: 'Devices', body: FirewallDevices },
-  { id: 'logs', name: 'Logs', body: FirewallLogs },
+  { id: 'logs', name: 'Logs', body: FirewallLogs, ownerOnly: true },
   { id: 'system', name: 'System', body: FirewallSystem },
 ]
 const WITH_VPN = SECTIONS.toSpliced(3, 0, VPN)

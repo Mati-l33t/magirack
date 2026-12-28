@@ -1,4 +1,5 @@
-// Package auth protects the app with one administrator account.
+// Package auth protects the app with one administrator account. It can have a
+// second password that only shows things.
 package auth
 
 import (
@@ -26,6 +27,7 @@ var (
 	ErrWrongCode     = errors.New("wrong setup code")
 	ErrPassword      = fmt.Errorf("the password needs at least %d characters", MinPasswordLength)
 	ErrSetupDone     = errors.New("the account already exists")
+	ErrSamePassword  = errors.New("the view-only login needs a password of its own")
 )
 
 // PausedError is returned after too many failed attempts.
@@ -40,6 +42,16 @@ func (e PausedError) Error() string {
 func (e PausedError) Seconds() int {
 	return int(e.Wait/time.Second) + 1
 }
+
+// Access is what somebody may do.
+type Access int
+
+const (
+	NoAccess Access = iota
+	// ViewAccess shows how everything is doing. It changes nothing and opens no logs.
+	ViewAccess
+	FullAccess
+)
 
 // Session is what a browser gets when it signs in.
 type Session struct {
@@ -113,54 +125,77 @@ func (a *Auth) Setup(address, code, password string) (Session, error) {
 		return Session{}, err
 	}
 	a.throttle.succeed(address)
-	return a.newSession()
+	return a.newSession(FullAccess)
 }
 
 // Login checks the password and returns a new session. With
 // two-factor login it fails with ErrCodeNeeded until there is a code as well.
+// The view-only login has no second factor.
 func (a *Auth) Login(address, password, code string) (Session, error) {
-	if err := a.checkPassword(address, password); err != nil {
+	access, err := a.identify(address, password)
+	if err != nil {
 		return Session{}, err
+	}
+	if access == ViewAccess {
+		// The count of failures stays. Otherwise the view-only password would
+		// allow endless guesses of the other one.
+		return a.newSession(ViewAccess)
 	}
 	if err := a.checkCode(address, code); err != nil {
 		return Session{}, err
 	}
 	a.throttle.succeed(address)
-	return a.newSession()
+	return a.newSession(FullAccess)
 }
 
-// checkPassword counts failures. Callers end the count after their last check,
-// so that a known password does not allow endless guesses of the code.
+// checkPassword accepts only the password of the owner.
 func (a *Auth) checkPassword(address, password string) error {
-	a.hashing.Lock()
-	defer a.hashing.Unlock()
-	if wait := a.throttle.wait(address); wait > 0 {
-		return PausedError{wait}
-	}
-	hash, err := a.store.PasswordHash()
-	if err != nil {
-		return err
-	}
-	correct := false
-	if hash != "" && len(password) <= maxPasswordLength {
-		if correct, err = verifyPassword(password, hash); err != nil {
-			return err
-		}
-	}
-	if !correct {
+	access, err := a.identify(address, password)
+	if err == nil && access != FullAccess {
 		a.throttle.fail(address)
 		return ErrWrongPassword
 	}
-	return nil
+	return err
+}
+
+// identify finds out whose password this is, and counts failures. Callers end
+// the count after their last check, so that a known password does not allow
+// endless guesses of the code.
+func (a *Auth) identify(address, password string) (Access, error) {
+	a.hashing.Lock()
+	defer a.hashing.Unlock()
+	if wait := a.throttle.wait(address); wait > 0 {
+		return NoAccess, PausedError{wait}
+	}
+	if fits, err := matches(password, a.store.PasswordHash); err != nil {
+		return NoAccess, err
+	} else if fits {
+		return FullAccess, nil
+	}
+	if fits, err := matches(password, a.store.ViewPasswordHash); err != nil {
+		return NoAccess, err
+	} else if fits {
+		return ViewAccess, nil
+	}
+	a.throttle.fail(address)
+	return NoAccess, ErrWrongPassword
+}
+
+func matches(password string, read func() (string, error)) (bool, error) {
+	hash, err := read()
+	if err != nil || hash == "" || len(password) > maxPasswordLength {
+		return false, err
+	}
+	return verifyPassword(password, hash)
 }
 
 func acceptable(password string) bool {
 	return utf8.RuneCountInString(password) >= MinPasswordLength && len(password) <= maxPasswordLength
 }
 
-func (a *Auth) newSession() (Session, error) {
+func (a *Auth) newSession(access Access) (Session, error) {
 	session := Session{Token: newSecret(), Key: newSecret()}
-	return session, a.store.CreateSession(fingerprint(session.Token), fingerprint(session.Key), time.Now().Add(SessionLifetime))
+	return session, a.store.CreateSession(fingerprint(session.Token), fingerprint(session.Key), access != FullAccess, time.Now().Add(SessionLifetime))
 }
 
 func newSecret() string {
@@ -169,11 +204,20 @@ func newSecret() string {
 	return hex.EncodeToString(secret)
 }
 
-func (a *Auth) Valid(session Session) (bool, error) {
+// Access tells what a session may do.
+func (a *Auth) Access(session Session) (Access, error) {
 	if session.Token == "" || session.Key == "" {
-		return false, nil
+		return NoAccess, nil
 	}
-	return a.store.SessionValid(fingerprint(session.Token), fingerprint(session.Key))
+	known, err := a.store.Session(fingerprint(session.Token), fingerprint(session.Key))
+	switch {
+	case err != nil || known == nil:
+		return NoAccess, err
+	case known.ViewOnly:
+		return ViewAccess, nil
+	default:
+		return FullAccess, nil
+	}
 }
 
 // Known tells whether the token belongs to a session. That is only enough for
@@ -201,11 +245,25 @@ func (a *Auth) ChangePassword(address, token, current, next string) error {
 	if !acceptable(next) {
 		return ErrPassword
 	}
-	a.hashing.Lock()
-	hash := hashPassword(next)
-	a.hashing.Unlock()
+	hash, err := a.hashOwnPassword(next)
+	if err != nil {
+		return err
+	}
 	if err := a.store.ChangePassword(hash); err != nil {
 		return err
 	}
 	return a.store.DeleteOtherSessions(fingerprint(token))
+}
+
+// hashOwnPassword refuses the password of the view-only login, because whoever
+// has it would become the owner.
+func (a *Auth) hashOwnPassword(password string) (string, error) {
+	a.hashing.Lock()
+	defer a.hashing.Unlock()
+	if same, err := matches(password, a.store.ViewPasswordHash); err != nil {
+		return "", err
+	} else if same {
+		return "", ErrSamePassword
+	}
+	return hashPassword(password), nil
 }

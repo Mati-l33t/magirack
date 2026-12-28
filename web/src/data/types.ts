@@ -51,10 +51,9 @@ export interface Guest {
 
 export type PowerAction = 'start' | 'shutdown' | 'reboot' | 'stop'
 
-/** Container or virtual machine of the NAS or of a Docker server. */
+/** Container or virtual machine of a NAS or of a Docker server. */
 export interface NasItem {
-  /** Number of the Docker server, or 0 for the NAS. */
-  server: number
+  server: BoxId
   kind: 'container' | 'vm' | 'lxc'
   name: string
 }
@@ -288,7 +287,13 @@ export interface Machine extends Custom {
   memoryTotal: number
 }
 
+/** What a NAS or a Docker server tells about itself. */
 export interface NasStatus {
+  id: number
+  /** Name the owner chose for the rack, or empty. */
+  sign: string
+  /** Containers and virtual machines may be started and stopped. */
+  control: boolean
   /** What runs on it, for example "TrueNAS". Empty until it is known, and missing in old recordings. */
   system?: string
   name: string
@@ -328,21 +333,13 @@ export interface NasStatus {
   problem: Problem | null
 }
 
-/** A server with containers next to the NAS. It tells the same about itself. */
-export interface DockerStatus extends NasStatus {
-  id: number
-  /** Name the owner chose for the rack, or empty. */
-  sign: string
-  /** Containers may be started and stopped. */
-  control: boolean
-}
-
-/** One entry of the system log of the NAS. */
+/** One entry of the system log of the NAS, or of the log of an app. */
 export interface LogLine {
   /** In microseconds. */
   time: number
   /** From 0 for an emergency to 7 for details. */
   level: number
+  /** The program that wrote it. It is empty when all lines are from the same one. */
   source: string
   text: string
 }
@@ -368,12 +365,14 @@ export interface NasStop {
   signs: { title: string; hint: string; count: number; line: LogLine }[]
 }
 
-/** Connection to the NAS as the settings page shows it. */
-export interface NasInfo {
-  connected: boolean
+export type NasKind = 'nas' | 'docker'
+
+/** Connection to a NAS or a Docker server as the settings page shows it. */
+export interface NasConnection {
+  id: number
+  kind: NasKind
   /** Read over the API of TrueNAS, without a program on the server. */
   trueNAS: boolean
-  commands: string
   addresses: string[]
   /** Only for TrueNAS, like the fingerprint of its certificate. */
   user: string
@@ -385,11 +384,10 @@ export interface NasInfo {
   problem: Problem | null
 }
 
-/** The Docker servers as the settings page shows them. */
-export interface DockerInfo {
+export interface NasInfo {
   /** The same ones prepare every server. */
   commands: string
-  servers: ({ id: number } & Pick<NasInfo, 'addresses' | 'system' | 'name' | 'version' | 'problem'>)[]
+  servers: NasConnection[]
 }
 
 export interface FirewallNetwork {
@@ -624,6 +622,27 @@ export interface PowerCut {
 }
 
 /** Connection to NUT as the settings page shows it. */
+/** A page that MagiRack opens every minute. */
+export interface Website {
+  id: number
+  name: string
+  /** Without its last part when that can have a secret. */
+  address: string
+  /** Set while it does not work. The other values are then old. */
+  problem: Problem | null
+  /** Milliseconds until it answered, or null before the first check. */
+  delay: number | null
+  /** Null for a page without encryption. */
+  certificate: { ends: number; trusted: boolean; health: Health } | null
+}
+
+/** A watched page as the owner entered it. */
+export interface SavedWebsite {
+  id: number
+  name: string
+  url: string
+}
+
 export interface UpsInfo {
   connected: boolean
   address: string
@@ -704,13 +723,13 @@ export interface PastAlert {
 }
 
 /** Services that messages can go to. */
-export type AlertKind = 'ntfy' | 'telegram' | 'discord' | 'gotify' | 'webhook'
+export type AlertKind = 'ntfy' | 'email' | 'telegram' | 'discord' | 'gotify' | 'webhook'
 
 export interface AlertTarget {
   id: string
   kind: AlertKind
   name: string
-  /** Server that the messages go to. The full address stays on the server, because it can be a secret. */
+  /** Server or email address that the messages go to. The full address stays on the server, because it can be a secret. */
   place: string
   /** Leaves out warnings. */
   serious: boolean
@@ -720,7 +739,8 @@ export interface AlertTarget {
   problem: string
 }
 
-export type TargetForm = Pick<AlertTarget, 'kind' | 'name' | 'serious'> & { address: string; secret: string }
+/** What a service does not need is empty. The last three are for email. */
+export type TargetForm = Pick<AlertTarget, 'kind' | 'name' | 'serious'> & Record<'address' | 'secret' | 'user' | 'from' | 'to', string>
 
 export interface AlertOptions {
   /** Minutes that something has to last before there is a message. */
@@ -763,33 +783,44 @@ export interface HistorySize {
 
 /** Device in the rack. There can be several servers, as in "server/1.pve". */
 export type ServerId = `server/${string}`
+/** The first NAS has no number, others are named like "nas/2". */
+export type NasId = 'nas' | `nas/${number}`
 /** There can be several, as in "docker/1". */
 export type DockerId = `docker/${number}`
-export type NeighbourId = 'nas' | 'firewall' | 'switch' | 'ups'
-export type DeviceId = ServerId | DockerId | NeighbourId
+/** They tell the same about themselves, and no two of them have the same number. */
+export type BoxId = NasId | DockerId
+/** Devices that there can be only one of. */
+export type NeighbourId = 'firewall' | 'switch' | 'ups'
+export type DeviceId = ServerId | BoxId | NeighbourId
 
 /** Names the owner gave to the devices next to the servers. Empty ones use the usual name. */
 export type Signs = Record<NeighbourId, string>
 
+/** What the owner wants to see at the top of the page. Empty parts stand for MagiRack. */
+export interface Brand {
+  name: string
+  /** ID of an icon. */
+  logo: string
+}
+
 /** Changed names. Servers that are left out keep theirs. */
-export type SignChanges = Signs & { servers: Record<string, string>; dockers: Record<number, string> }
+export type SignChanges = Signs & { servers: Record<string, string>; nas: Record<number, string> }
 
 export interface Telemetry {
   time: number
   /** The Proxmox servers in the order of the rack. */
   hosts: HostStatus[]
-  /** Null while no NAS is connected. */
-  nas: NasStatus | null
+  /** Every NAS in the order of the rack. */
+  nasServers: NasStatus[]
   /** The servers with containers in the order of the rack. */
-  dockers: DockerStatus[]
+  dockers: NasStatus[]
   /** Null while no firewall is connected. */
   firewall: FirewallStatus | null
   /** Null while no switch is connected. */
   switch: SwitchStatus | null
   /** Null while no UPS is known. */
   ups: UpsStatus | null
-  /** What may be started and stopped next to the servers. */
-  control: { nas: boolean }
+  websites: Website[]
   /** Where the owner draws the line, for the scales. */
   limits: { processor: number }
   signs: Signs

@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
 import type { Container, Machine, NasStatus, Telemetry } from '../../../data/types'
 import { nasItemKey, useControl } from '../../../state/control'
-import { findNas, nasNumber, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
-import { deviceOfPage, openNasItem, openSettings } from '../../../state/route'
+import { findNas, kindOf, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
+import { deviceOfPage, isNas, openNasItem, openSettings } from '../../../state/route'
+import { useIsOwner } from '../../../state/session'
 import { useTelemetry } from '../../../state/telemetry'
 import { useAttention } from '../../../state/useAttention'
 import { AppIcon } from '../../AppIcon'
@@ -28,7 +29,7 @@ function CardLinks({ links }: { links: { name: string; url: string }[] }) {
 }
 
 function ContainerCard({ container }: { container: Container }) {
-  const item = { server: nasNumber(useNasId()), kind: 'container' as const, name: container.name }
+  const item = { server: useNasId(), kind: 'container' as const, name: container.name }
   const pending = useControl((state) => state.pending[nasItemKey(item)])
   const { image, version, apps, links, running, health, status, cpu, memory } = container
   const update = newerOf(container)
@@ -77,7 +78,7 @@ function ContainerCard({ container }: { container: Container }) {
 
 function MachineCard({ machine }: { machine: Machine }) {
   const { name, kind, running, state, cores, cpu, memoryUsed, memoryTotal, apps = [] } = machine
-  const item = { server: nasNumber(useNasId()), kind, name }
+  const item = { server: useNasId(), kind, name }
   const pending = useControl((store) => store.pending[nasItemKey(item)])
   return (
     <li className="card service-card" data-running={running}>
@@ -123,6 +124,7 @@ const running = (items: { running: boolean }[]) => `${items.filter((item) => ite
 export function NasOverview() {
   const id = useNasId()
   const nas = useNas()
+  const owner = useIsOwner()
   const system = useNasSystem()
   const recording = useRecording(id)
   const [processor, received, sent] = useMemo(
@@ -155,16 +157,16 @@ export function NasOverview() {
           <AttentionList items={attention} />
         </section>
       )}
-      {outdated && (
+      {outdated && owner && (
         <p className="settings-hint">
-          There is a newer program for your {id === 'nas' ? 'NAS' : 'Docker server'}.{' '}
-          <button type="button" className="quiet" onClick={() => openSettings(id === 'nas' ? 'nas' : 'docker')}>
+          There is a newer program for your {kindOf(id)}.{' '}
+          <button type="button" className="quiet" onClick={() => openSettings(isNas(id) ? 'nas' : 'docker')}>
             Show the commands
           </button>
         </p>
       )}
       {/* They are what a Docker server is there for. */}
-      {id !== 'nas' && containers}
+      {!isNas(id) && containers}
       <RecordingToolbar recording={recording} />
       <div className="halves">
         <div className="card">
@@ -186,7 +188,7 @@ export function NasOverview() {
           <Facts items={[['Uptime', duration(nas.uptime)]]} />
         </div>
       </div>
-      {id === 'nas' && containers}
+      {isNas(id) && containers}
       {nas.machines.length > 0 && (
         <section>
           <div className="section-title">

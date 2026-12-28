@@ -54,14 +54,17 @@ func (s *Server) done(w http.ResponseWriter, err error) {
 
 func (s *Server) addAlertTarget(w http.ResponseWriter, r *http.Request) {
 	var form struct {
-		Kind, Name, Address, Secret string
-		Serious                     bool
+		Kind, Name, Address, Secret, User, From, To string
+		Serious                                     bool
 	}
 	if !s.readForm(w, r, &form) {
 		return
 	}
 	options, _ := s.Alerts.Options()
-	target := alerts.Target{Kind: form.Kind, Name: form.Name, Address: form.Address, Secret: form.Secret, Serious: form.Serious}
+	target := alerts.Target{
+		Kind: form.Kind, Name: form.Name, Address: form.Address, Secret: form.Secret,
+		User: form.User, From: form.From, To: form.To, Serious: form.Serious,
+	}
 	s.done(w, s.Sender.Add(r.Context(), target, options))
 }
 

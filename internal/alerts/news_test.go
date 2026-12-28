@@ -10,7 +10,7 @@ import (
 
 func (b *bench) see(containers ...monitor.Container) {
 	b.now = b.now.Add(10 * time.Second)
-	b.watch.Observe(&monitor.Sample{Answering: b.answering, NAS: &monitor.NAS{Containers: containers}})
+	b.watch.Observe(&monitor.Sample{Answering: b.answering, NAS: []monitor.NASServer{{NAS: monitor.NAS{Containers: containers}}}})
 }
 
 func outdated(name, from, to, id string) monitor.Container {

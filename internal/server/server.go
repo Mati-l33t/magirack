@@ -64,6 +64,8 @@ type Server struct {
 
 	// connecting lets changes of the Proxmox connections take turns.
 	connecting sync.Mutex
+	// websiteMu lets changes of the websites take turns.
+	websiteMu sync.Mutex
 	// keyMu keeps two requests from creating a key at the same time.
 	keyMu sync.Mutex
 	// reportOrder looks after the reports of the firewall.
@@ -83,14 +85,32 @@ func (s *Server) Handler() http.Handler {
 		s.reply(w, http.StatusNotFound, failure{"not found"})
 	})
 
+	own, visible := s.routes()
+	for pattern, handler := range own {
+		mux.Handle(pattern, s.allow(auth.FullAccess, handler))
+	}
+	for pattern, handler := range visible {
+		mux.Handle(pattern, s.allow(auth.ViewAccess, handler))
+	}
+	mux.HandleFunc("GET /api/icons/{id}", s.forPictures(s.icon))
+	mux.Handle("/", staticFiles(s.Files))
+
+	return headers(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// routes returns what only the owner may use, and what the view-only login can
+// see as well. The second list has no logs, because apps write private things there.
+func (s *Server) routes() (own, visible map[string]http.HandlerFunc) {
 	power, consoles := control.GuestPower, control.GuestConsoles
-	private := map[string]http.HandlerFunc{
-		"GET /api/live":              s.live,
+	own = map[string]http.HandlerFunc{
 		"POST /api/password":         s.changePassword,
 		"GET /api/two-factor":        s.twoFactor,
 		"POST /api/two-factor/setup": s.prepareTwoFactor,
 		"PUT /api/two-factor":        s.enableTwoFactor,
 		"DELETE /api/two-factor":     s.disableTwoFactor,
+		"GET /api/view-login":        s.viewLogin,
+		"PUT /api/view-login":        s.saveViewLogin,
+		"DELETE /api/view-login":     s.removeViewLogin,
 
 		"GET /api/proxies":              s.proxyInfo,
 		"POST /api/proxies":             s.trustProxy,
@@ -106,23 +126,17 @@ func (s *Server) Handler() http.Handler {
 		"GET /api/proxmox/{server}/consoles":    s.guestControl(consoles),
 		"PUT /api/proxmox/{server}/consoles":    s.enableGuestControl(consoles),
 		"DELETE /api/proxmox/{server}/consoles": s.disableGuestControl(consoles),
-		"GET /api/nas":                          s.nas,
-		"PUT /api/nas":                          s.connectNAS,
-		"PUT /api/nas/truenas":                  s.connectTrueNAS,
-		"DELETE /api/nas":                       s.disconnectNAS,
-		"GET /api/nas/log":                      s.nasLog,
-		"GET /api/nas/stops":                    s.nasStops,
-		"GET /api/nas/apps/{app}/log":           s.nasAppLog,
-		"GET /api/nas/control":                  s.nasControl,
-		"PUT /api/nas/control":                  s.enableNASControl,
-		"DELETE /api/nas/control":               s.disableNASControl,
-		"GET /api/dockers":                      s.dockers,
-		"POST /api/dockers":                     s.connectDocker,
-		"DELETE /api/dockers/{server}":          s.withDocker(s.disconnectDocker),
-		"GET /api/dockers/{server}/control":     s.withDocker(s.dockerControl),
-		"PUT /api/dockers/{server}/control":     s.withDocker(s.enableDockerControl),
-		"DELETE /api/dockers/{server}/control":  s.withDocker(s.disableDockerControl),
-		"POST /api/dockers/{server}/power":      s.withDocker(s.powerDocker),
+		"GET /api/nas":                          s.nasServers,
+		"POST /api/nas":                         s.connectNAS,
+		"POST /api/nas/truenas":                 s.connectTrueNAS,
+		"DELETE /api/nas/{server}":              s.withNAS(s.disconnectNAS),
+		"GET /api/nas/{server}/log":             s.withNAS(s.nasLog),
+		"GET /api/nas/{server}/stops":           s.withNAS(s.nasStops),
+		"GET /api/nas/{server}/apps/{app}/log":  s.withNAS(s.nasAppLog),
+		"GET /api/nas/{server}/control":         s.withNAS(s.nasControl),
+		"PUT /api/nas/{server}/control":         s.withNAS(s.enableNASControl),
+		"DELETE /api/nas/{server}/control":      s.withNAS(s.disableNASControl),
+		"POST /api/nas/{server}/power":          s.withNAS(s.powerNAS),
 		"GET /api/firewall":                     s.snmpInfo(s.firewallDevice()),
 		"PUT /api/firewall":                     s.connectSNMP(s.firewallDevice()),
 		"DELETE /api/firewall":                  s.disconnectSNMP(s.firewallDevice()),
@@ -130,23 +144,15 @@ func (s *Server) Handler() http.Handler {
 		"PUT /api/switch":                       s.connectSNMP(s.switchDevice()),
 		"DELETE /api/switch":                    s.disconnectSNMP(s.switchDevice()),
 		"PUT /api/signs":                        s.saveSigns,
+		"PUT /api/brand":                        s.saveBrand,
 
-		"GET /api/hosts/{host}/history":          s.hostHistory,
-		"GET /api/hosts/{host}/system":           s.system,
-		"GET /api/hosts/{host}/tasks":            s.hostTasks,
 		"GET /api/hosts/{host}/tasks/{task}/log": s.taskLog,
 		"GET /api/hosts/{host}/journal":          s.journal,
-		"GET /api/hosts/{host}/backups":          s.backups,
-		"GET /api/hosts/{host}/updates":          s.updates,
-		"GET /api/guests/{guest}":                s.guest,
-		"GET /api/guests/{guest}/history":        s.guestHistory,
 		"GET /api/guests/{guest}/tasks":          s.guestTasks,
 		"PUT /api/guests/{guest}/profile":        s.saveProfile,
 		"POST /api/guests/{guest}/power":         s.powerGuest,
 		"GET /api/guests/{guest}/console":        s.console,
-		"POST /api/nas/power":                    s.powerNAS,
 		"PUT /api/nas/profile":                   s.saveNASProfile,
-		"GET /api/firewall/devices":              s.seenDevices,
 		"GET /api/firewall/reports":              s.firewallReports,
 		"GET /api/firewall/packets":              s.packets,
 		"GET /api/firewall/packets/totals":       s.packetTotals,
@@ -154,12 +160,11 @@ func (s *Server) Handler() http.Handler {
 		"GET /api/ups":                           s.upsInfo,
 		"PUT /api/ups":                           s.connectUPS,
 		"DELETE /api/ups":                        s.disconnectUPS,
-		"GET /api/ups/cuts":                      s.powerCuts,
+		"GET /api/websites":                      s.websites,
+		"POST /api/websites":                     s.addWebsite,
+		"PUT /api/websites/{website}":            s.changeWebsite,
+		"DELETE /api/websites/{website}":         s.removeWebsite,
 
-		"GET /api/history":                       s.course,
-		"GET /api/history/moments":               s.moments,
-		"GET /api/history/size":                  s.historySize,
-		"GET /api/alerts":                        s.pastAlerts,
 		"PUT /api/alerts/mute":                   s.muteAlert,
 		"DELETE /api/alerts/mute":                s.unmuteAlert,
 		"GET /api/alerts/settings":               s.alertSettings,
@@ -172,7 +177,6 @@ func (s *Server) Handler() http.Handler {
 
 		"GET /api/icons":            s.searchIcons,
 		"POST /api/icons":           s.uploadIcon,
-		"GET /api/release":          s.release,
 		"PUT /api/release":          s.saveUpdateChoice,
 		"POST /api/release/check":   s.checkRelease,
 		"GET /api/images":           s.imageUpdates,
@@ -180,13 +184,24 @@ func (s *Server) Handler() http.Handler {
 		"POST /api/images/check":    s.checkImages,
 		"POST /api/release/install": s.installRelease,
 	}
-	for pattern, handler := range private {
-		mux.Handle(pattern, s.signedIn(handler))
+	visible = map[string]http.HandlerFunc{
+		"GET /api/live":                   s.live,
+		"GET /api/hosts/{host}/history":   s.hostHistory,
+		"GET /api/hosts/{host}/system":    s.system,
+		"GET /api/hosts/{host}/tasks":     s.hostTasks,
+		"GET /api/hosts/{host}/backups":   s.backups,
+		"GET /api/hosts/{host}/updates":   s.updates,
+		"GET /api/guests/{guest}":         s.guest,
+		"GET /api/guests/{guest}/history": s.guestHistory,
+		"GET /api/firewall/devices":       s.seenDevices,
+		"GET /api/ups/cuts":               s.powerCuts,
+		"GET /api/history":                s.course,
+		"GET /api/history/moments":        s.moments,
+		"GET /api/history/size":           s.historySize,
+		"GET /api/alerts":                 s.pastAlerts,
+		"GET /api/release":                s.release,
 	}
-	mux.HandleFunc("GET /api/icons/{id}", s.forPictures(s.icon))
-	mux.Handle("/", staticFiles(s.Files))
-
-	return headers(http.NewCrossOriginProtection().Handler(mux))
+	return own, visible
 }
 
 // headers limits what the page may load and who may embed it.

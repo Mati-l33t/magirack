@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { source } from '../../data/source'
+import type { TrueNasForm } from '../../data/types'
 import { Command } from './Command'
 import { CertificateQuestion, CodeForm, Step } from './Connection'
 import { useConnect } from './useConnect'
@@ -17,8 +18,17 @@ echo; echo "$(hostname -I | awk '{print $1}'):$PORT|$CERT|$KEY" | base64 -w0; ec
 
 const CERTIFICATE_COMMAND = 'openssl s_client -connect localhost:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256'
 
-function ByHand({ onConnected }: { onConnected: () => void }) {
-  const { busy, error, fingerprint, connect } = useConnect(source.connectTrueNas, onConnected)
+interface GuideProps {
+  /** Number of the connected server that is connected anew. Without it one is added. */
+  server?: number
+  onConnected: () => void
+}
+
+const useConnectTrueNas = ({ server, onConnected }: GuideProps) =>
+  useConnect((form: TrueNasForm) => source.connectTrueNas(form, server), onConnected)
+
+function ByHand(props: GuideProps) {
+  const { busy, error, fingerprint, connect } = useConnectTrueNas(props)
   const [form, setForm] = useState({ address: '', user: 'magirack', key: '' })
   const field = (key: keyof typeof form) => ({
     name: key,
@@ -85,8 +95,8 @@ function ByHand({ onConnected }: { onConnected: () => void }) {
 }
 
 /** Explains how to connect TrueNAS over its own API. */
-export function TrueNasGuide({ onConnected }: { onConnected: () => void }) {
-  const { busy, error, connect } = useConnect(source.connectTrueNas, onConnected)
+export function TrueNasGuide(props: GuideProps) {
+  const { busy, error, connect } = useConnectTrueNas(props)
   return (
     <>
       <p className="settings-hint">
@@ -111,7 +121,7 @@ export function TrueNasGuide({ onConnected }: { onConnected: () => void }) {
       </ol>
       <details className="more">
         <summary>Connect by hand instead</summary>
-        <ByHand onConnected={onConnected} />
+        <ByHand {...props} />
       </details>
     </>
   )

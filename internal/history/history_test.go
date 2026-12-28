@@ -93,6 +93,30 @@ func TestRecorder(t *testing.T) {
 	t.Logf("%d bytes a minute", size.Bytes/90)
 }
 
+// The average of a website is the share of the time in which it worked.
+func TestWebsites(t *testing.T) {
+	recorder := NewRecorder(open(t), slog.New(slog.DiscardHandler))
+	start := (time.Now().Unix() - 10*minute) / (5 * minute) * 5 * minute
+	for second := range int64(5 * minute) {
+		website := monitor.Website{ID: 3, Delay: new(20.0)}
+		if second >= 4*minute {
+			website.Problem = &monitor.Problem{}
+		}
+		recorder.Observe(&monitor.Sample{Time: float64(start + second), Websites: []monitor.Website{website, {ID: 4}}})
+		for len(recorder.records) > 0 {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	recorder.Close()
+	points, err := recorder.Course("website/3", "day")
+	if err != nil || len(points) != 1 || points[0]["up"] != 0.8 {
+		t.Errorf("course = %v, %v", points, err)
+	}
+	if points, _ := recorder.Course("website/4", "day"); len(points) != 0 {
+		t.Errorf("a website that was never checked has %v", points)
+	}
+}
+
 func TestCleaning(t *testing.T) {
 	database := open(t)
 	recorder := NewRecorder(database, slog.New(slog.DiscardHandler))

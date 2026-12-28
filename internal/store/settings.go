@@ -42,9 +42,8 @@ type Signs struct {
 	// Servers holds the names of Proxmox servers by their ID, as in "1.pve".
 	// The number alone stands for the server that the connection leads to.
 	Servers map[string]string `json:"servers"`
-	// Dockers holds the names of Docker servers by their number.
-	Dockers  map[int]string `json:"dockers"`
-	NAS      string         `json:"nas"`
+	// NAS holds the names of the NAS and Docker servers by their number.
+	NAS      map[int]string `json:"nas"`
 	Firewall string         `json:"firewall"`
 	Switch   string         `json:"switch"`
 	UPS      string         `json:"ups"`
@@ -58,6 +57,26 @@ func (s *Store) Signs() (Signs, error) {
 
 func (s *Store) SaveSigns(signs Signs) error {
 	return s.SaveSetting(signsSetting, signs)
+}
+
+const brandSetting = "brand"
+
+// Brand is what the owner wants to see at the top of the page instead of the
+// name and logo of MagiRack. Empty parts leave the choice to the browser.
+type Brand struct {
+	Name string `json:"name"`
+	// Logo is the ID of an icon.
+	Logo string `json:"logo"`
+}
+
+func (s *Store) Brand() (Brand, error) {
+	var brand Brand
+	_, err := s.Setting(brandSetting, &brand)
+	return brand, err
+}
+
+func (s *Store) SaveBrand(brand Brand) error {
+	return s.SaveSetting(brandSetting, brand)
 }
 
 type Icon struct {
@@ -88,6 +107,7 @@ func (s *Store) DeleteUnusedIcons(olderThan time.Duration) error {
 			SELECT profile FROM guest_profiles UNION ALL SELECT profile FROM nas_profiles
 		), json_each(profile, '$.apps') AS app WHERE app.value ->> 'icon' IS NOT NULL
 		UNION SELECT profile ->> 'icon' FROM nas_profiles WHERE profile ->> 'icon' IS NOT NULL
-	)`, time.Now().Add(-olderThan).Unix())
+		UNION SELECT value ->> 'logo' FROM settings WHERE key = ? AND value ->> 'logo' IS NOT NULL
+	)`, time.Now().Add(-olderThan).Unix(), brandSetting)
 	return err
 }

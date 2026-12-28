@@ -16,8 +16,8 @@ type LogLine struct {
 	Text   string `json:"text"`
 }
 
-// SaveLog adds lines. Those that are known already are left out.
-func (s *Store) SaveLog(lines []LogLine) error {
+// SaveLog adds lines to the log of a server. Those that are known already are left out.
+func (s *Store) SaveLog(server int, lines []LogLine) error {
 	if len(lines) == 0 {
 		return nil
 	}
@@ -26,13 +26,13 @@ func (s *Store) SaveLog(lines []LogLine) error {
 		return err
 	}
 	defer tx.Rollback()
-	insert, err := tx.Prepare("INSERT OR IGNORE INTO nas_log (time, source, text, level) VALUES (?, ?, ?, ?)")
+	insert, err := tx.Prepare("INSERT OR IGNORE INTO nas_log (server_id, time, source, text, level) VALUES (?, ?, ?, ?, ?)")
 	if err != nil {
 		return err
 	}
 	defer insert.Close()
 	for _, line := range lines {
-		if _, err := insert.Exec(line.Time, line.Source, line.Text, line.Level); err != nil {
+		if _, err := insert.Exec(server, line.Time, line.Source, line.Text, line.Level); err != nil {
 			return err
 		}
 	}
@@ -51,11 +51,11 @@ type LogQuery struct {
 }
 
 // Log returns the newest matching lines, the oldest of them first.
-func (s *Store) Log(query LogQuery) ([]LogLine, error) {
+func (s *Store) Log(server int, query LogQuery) ([]LogLine, error) {
 	rows, err := s.db.Query(`SELECT time, level, source, text FROM (
-			SELECT * FROM nas_log WHERE time >= ? AND time < ? AND level <= ? AND source || ' ' || text LIKE ? ESCAPE '\'
+			SELECT * FROM nas_log WHERE server_id = ? AND time >= ? AND time < ? AND level <= ? AND source || ' ' || text LIKE ? ESCAPE '\'
 			ORDER BY time DESC LIMIT ?
-		) ORDER BY time`, query.From, query.Before, query.Level, containing(query.Search), query.Limit)
+		) ORDER BY time`, server, query.From, query.Before, query.Level, containing(query.Search), query.Limit)
 	return readLines(rows, err)
 }
 
@@ -81,9 +81,9 @@ func readLines(rows *sql.Rows, err error) ([]LogLine, error) {
 }
 
 // LastLogTime returns the time of the newest line from before a time, or zero.
-func (s *Store) LastLogTime(before int64) (int64, error) {
+func (s *Store) LastLogTime(server int, before int64) (int64, error) {
 	var time int64
-	err := s.db.QueryRow("SELECT time FROM nas_log WHERE time < ? ORDER BY time DESC LIMIT 1", before).Scan(&time)
+	err := s.db.QueryRow("SELECT time FROM nas_log WHERE server_id = ? AND time < ? ORDER BY time DESC LIMIT 1", server, before).Scan(&time)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -91,24 +91,24 @@ func (s *Store) LastLogTime(before int64) (int64, error) {
 }
 
 // KeepLog lets the newest lines of a period stay longer than the others.
-func (s *Store) KeepLog(from, to int64, most int) error {
-	_, err := s.db.Exec(`UPDATE nas_log SET kept = 1 WHERE time BETWEEN ?1 AND ?2 AND time >=
-		coalesce((SELECT time FROM nas_log WHERE time BETWEEN ?1 AND ?2 ORDER BY time DESC LIMIT 1 OFFSET ?3), 0)`, from, to, most)
+func (s *Store) KeepLog(server int, from, to int64, most int) error {
+	_, err := s.db.Exec(`UPDATE nas_log SET kept = 1 WHERE server_id = ?4 AND time BETWEEN ?1 AND ?2 AND time >=
+		coalesce((SELECT time FROM nas_log WHERE server_id = ?4 AND time BETWEEN ?1 AND ?2 ORDER BY time DESC LIMIT 1 OFFSET ?3), 0)`, from, to, most, server)
 	return err
 }
 
 // CleanLog deletes old lines, and the oldest ones when there are too many.
-func (s *Store) CleanLog(before, keptBefore int64, most int) error {
-	_, err := s.db.Exec("DELETE FROM nas_log WHERE time < ? OR (kept = 0 AND time < ?)", keptBefore, before)
+func (s *Store) CleanLog(server int, before, keptBefore int64, most int) error {
+	_, err := s.db.Exec("DELETE FROM nas_log WHERE server_id = ? AND (time < ? OR (kept = 0 AND time < ?))", server, keptBefore, before)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`DELETE FROM nas_log WHERE kept = 0 AND time <
-		(SELECT time FROM nas_log WHERE kept = 0 ORDER BY time DESC LIMIT 1 OFFSET ?)`, most)
+	_, err = s.db.Exec(`DELETE FROM nas_log WHERE server_id = ?1 AND kept = 0 AND time <
+		(SELECT time FROM nas_log WHERE server_id = ?1 AND kept = 0 ORDER BY time DESC LIMIT 1 OFFSET ?2)`, server, most)
 	return err
 }
 
-// Stop is a time when the NAS went down and came back.
+// Stop is a time when a NAS went down and came back.
 type Stop struct {
 	ID int64 `json:"id"`
 	// StoppedAt is the last sign of life, in seconds.
@@ -118,14 +118,14 @@ type Stop struct {
 	Clean bool `json:"clean"`
 }
 
-func (s *Store) SaveStop(stop Stop) error {
-	_, err := s.db.Exec("INSERT INTO nas_stops (stopped_at, back_at, clean) VALUES (?, ?, ?)", stop.StoppedAt, stop.BackAt, stop.Clean)
+func (s *Store) SaveStop(server int, stop Stop) error {
+	_, err := s.db.Exec("INSERT INTO nas_stops (server_id, stopped_at, back_at, clean) VALUES (?, ?, ?, ?)", server, stop.StoppedAt, stop.BackAt, stop.Clean)
 	return err
 }
 
 // Stops returns the latest ones first.
-func (s *Store) Stops(limit int) ([]Stop, error) {
-	rows, err := s.db.Query("SELECT id, stopped_at, back_at, clean FROM nas_stops ORDER BY back_at DESC LIMIT ?", limit)
+func (s *Store) Stops(server, limit int) ([]Stop, error) {
+	rows, err := s.db.Query("SELECT id, stopped_at, back_at, clean FROM nas_stops WHERE server_id = ? ORDER BY back_at DESC LIMIT ?", server, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -141,13 +141,13 @@ func (s *Store) Stops(limit int) ([]Stop, error) {
 	return stops, rows.Err()
 }
 
-func (s *Store) DeleteStops(before int64) error {
-	_, err := s.db.Exec("DELETE FROM nas_stops WHERE back_at < ?", before)
+func (s *Store) DeleteStops(server int, before int64) error {
+	_, err := s.db.Exec("DELETE FROM nas_stops WHERE server_id = ? AND back_at < ?", server, before)
 	return err
 }
 
 // ForgetLog deletes everything about a NAS that is not connected any more.
-func (s *Store) ForgetLog() error {
-	_, err := s.db.Exec("DELETE FROM nas_log; DELETE FROM nas_stops")
+func (s *Store) ForgetLog(server int) error {
+	_, err := s.db.Exec("DELETE FROM nas_log WHERE server_id = ?1; DELETE FROM nas_stops WHERE server_id = ?1", server)
 	return err
 }

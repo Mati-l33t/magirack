@@ -42,6 +42,7 @@ func (f *facts) report(live live) nas.Report {
 	f.activity.addAlerts(f.alerts)
 	processor := live.CPU["cpu"]
 	report := nas.Report{
+		AppLogs:     true,
 		System:      nas.TrueNAS,
 		Name:        f.system.Hostname,
 		Vendor:      f.system.Manufacturer,

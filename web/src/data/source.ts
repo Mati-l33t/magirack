@@ -5,11 +5,12 @@ import type {
   AlertRules,
   AlertSettings,
   Backups,
+  BoxId,
+  Brand,
   ConnectionForm,
   ConnectionInfo,
   ControlInfo,
   FirewallTopic,
-  DockerInfo,
   GuestDetails,
   GuestTask,
   HistoryPoint,
@@ -22,6 +23,7 @@ import type {
   LogQuery,
   NasInfo,
   NasItem,
+  NasKind,
   NasStop,
   PacketQuery,
   Packets,
@@ -33,6 +35,7 @@ import type {
   Profile,
   RecordedPoint,
   ReportSetup,
+  SavedWebsite,
   SeenDevice,
   SignChanges,
   SnmpInfo,
@@ -46,9 +49,12 @@ import type {
 
 /**
  * What the owner can allow: start and stop guests or open their consoles, for one Proxmox connection,
- * or start and stop things on the NAS.
+ * or start and stop things on a NAS or a Docker server.
  */
-export type Permission = { of: 'guests' | 'consoles' | 'docker'; connection: number } | { of: 'nas' | 'truenas' }
+export interface Permission {
+  of: 'guests' | 'consoles' | 'nas' | 'truenas' | 'docker'
+  connection: number
+}
 
 /** Devices that are read over SNMP. */
 export type NetworkDevice = 'firewall' | 'switch'
@@ -70,7 +76,7 @@ export interface Source {
   guestHistory: (guest: string, range: StoredRange) => Promise<HistoryPoint[]>
   /** The rack at the end of several periods that follow each other. Null where nothing was recorded. */
   moments: (from: number, step: number, count: number) => Promise<(Telemetry | null)[]>
-  /** Recorded averages of a server, by its ID, or of the NAS or firewall. */
+  /** Recorded averages of a server, by its ID, or of another device. */
   recorded: (device: string, range: StoredRange) => Promise<RecordedPoint[]>
   historySize: () => Promise<HistorySize>
   /** Alerts that were there in a period, the newest first. */
@@ -104,6 +110,7 @@ export interface Source {
   /** The search goes on after the answer. */
   checkImages: () => Promise<void>
   saveSigns: (signs: SignChanges) => Promise<void>
+  saveBrand: (brand: Brand) => Promise<void>
   searchIcons: (query: string) => Promise<Icon[]>
   /** Returns the ID of the new icon. */
   uploadIcon: (file: File) => Promise<string>
@@ -112,16 +119,18 @@ export interface Source {
   /** Adds a server or cluster, or replaces the key of a connection. */
   connectServer: (form: ConnectionForm, connection?: number) => Promise<void>
   disconnectServer: (connection: number) => Promise<void>
+  /** Every NAS and Docker server. */
   nas: () => Promise<NasInfo>
   /** The newest matching lines, the oldest of them first. */
-  nasLog: (query: LogQuery) => Promise<LogLine[]>
-  /** What an app on the NAS wrote lately. */
-  nasAppLog: (app: string, query: LogQuery) => Promise<LogLine[]>
+  nasLog: (server: BoxId, query: LogQuery) => Promise<LogLine[]>
+  /** What an app or a container wrote lately. */
+  appLog: (item: NasItem, query: LogQuery) => Promise<LogLine[]>
   /** Latest first. */
-  nasStops: () => Promise<NasStop[]>
-  connectNas: (code: string) => Promise<void>
-  connectTrueNas: (form: TrueNasForm) => Promise<void>
-  disconnectNas: () => Promise<void>
+  nasStops: (server: BoxId) => Promise<NasStop[]>
+  /** With the number of a connected server, the new one takes its place. */
+  connectNas: (kind: NasKind, code: string, server?: number) => Promise<void>
+  connectTrueNas: (form: TrueNasForm, server?: number) => Promise<void>
+  disconnectNas: (server: number) => Promise<void>
   snmp: (device: NetworkDevice) => Promise<SnmpInfo>
   /** How to install the program on the firewall. An empty address lets the server choose one. */
   reportSetup: (address: string) => Promise<ReportSetup>
@@ -134,6 +143,11 @@ export interface Source {
   /** Without a name, the only UPS of the server is used. */
   connectUps: (address: string, name: string) => Promise<void>
   disconnectUps: () => Promise<void>
+  websites: () => Promise<SavedWebsite[]>
+  /** Opens the page once and refuses it when that fails. An empty name stands for the address. */
+  addWebsite: (name: string, address: string) => Promise<void>
+  changeWebsite: (id: number, name: string, address: string) => Promise<void>
+  removeWebsite: (id: number) => Promise<void>
   /** The newest first. */
   powerCuts: () => Promise<PowerCut[]>
   /** Without a community string the generated one is used. */
@@ -141,9 +155,6 @@ export interface Source {
   disconnectSnmp: (device: NetworkDevice) => Promise<void>
   /** Ends when Proxmox has finished the task, and fails with its reason. */
   powerGuest: (host: string, guest: string, action: PowerAction) => Promise<void>
-  dockers: () => Promise<DockerInfo>
-  connectDocker: (code: string) => Promise<void>
-  disconnectDocker: (id: number) => Promise<void>
   powerNasItem: (item: NasItem, action: PowerAction) => Promise<void>
   /** Address of the connection to the console of a guest. */
   openConsole: (guest: string) => WebSocket

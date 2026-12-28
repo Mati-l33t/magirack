@@ -8,16 +8,16 @@ type GuestKey struct {
 	Server, Guest int
 }
 
-// NASItem names a container or a virtual machine of the NAS or of a Docker
-// server. Docker gives a container a new ID with every update, but its name stays.
+// NASItem names a container or a virtual machine of a NAS or a Docker server.
+// Docker gives a container a new ID with every update, but its name stays.
 type NASItem struct {
-	// Server is the number of the Docker server, or zero for the NAS.
+	// Server is the number of the NAS or the Docker server.
 	Server int    `json:"server"`
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 }
 
-// Profile is what the owner added to a guest, or to a container or machine of the NAS.
+// Profile is what the owner added to a guest, or to a container or machine of a NAS.
 type Profile struct {
 	// Name replaces the usual name when it is not empty.
 	Name string `json:"name"`

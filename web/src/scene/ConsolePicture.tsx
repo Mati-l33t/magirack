@@ -8,7 +8,7 @@ import { useFrameSize } from '../state/frame'
 import { isLocked, useSession } from '../state/session'
 import { useTelemetry } from '../state/telemetry'
 import { useServers } from '../state/hosts'
-import { useDockers } from '../state/nas'
+import { useDockers, useNasServers } from '../state/nas'
 import { useRackAttention } from '../state/useAttention'
 import { useNow } from '../state/useNow'
 import { useRequest } from '../state/useRequest'
@@ -55,7 +55,8 @@ type Feed = Pick<ReturnType<typeof useTelemetry.getState>, 'ready' | 'current' |
 function deviceState(id: (typeof STARTUP)[number], started: boolean, { ready, current, problem }: Feed): { state: string; tone: Tone } {
   if (!started) return { state: 'standby', tone: 'muted' }
   if (!ready && !problem) return { state: 'starting', tone: 'text' }
-  const devices = id === 'server' ? current.hosts : id === 'docker' ? current.dockers : [current[id]]
+  const { hosts, nasServers, dockers } = current
+  const devices = id === 'server' ? hosts : id === 'nas' ? nasServers : id === 'docker' ? dockers : [current[id]]
   const silent = devices.filter((device) => device?.problem).length
   if (problem || silent > 0) return { state: silent > 0 && devices.length > 1 ? `${silent} no answer` : 'no answer', tone: 'failed' }
   return { state: 'running', tone: 'ok' }
@@ -68,7 +69,7 @@ function Standby(props: PictureProps) {
   const locked = useSession(isLocked)
   const telemetry = useTelemetry()
   const several = useServers().length > 1
-  const hasDocker = useDockers().length > 0
+  const present = { ...integrations, server: true, nas: useNasServers().length > 0, docker: useDockers().length > 0 }
   const holdsForm = useThree(({ size }) => fitsConsole(size.width, size.height))
   const [started, setStarted] = useState(0)
 
@@ -78,7 +79,7 @@ function Standby(props: PictureProps) {
   })
 
   const picture: StandbyPicture = {
-    devices: STARTUP.filter((id) => id === 'server' || (id === 'docker' ? hasDocker : integrations[id]))
+    devices: STARTUP.filter((id) => present[id])
       .map((id) => ({ name: id === 'server' && several ? SEVERAL_SERVERS : NAMES[id], ...deviceState(id, STARTUP.indexOf(id) < started, telemetry) }))
       .reverse(),
     typed: holdsForm || !locked ? null : typed,

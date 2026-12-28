@@ -107,12 +107,12 @@ func TestSessionNeedsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, half := range []Session{{}, {Token: session.Token}, {Key: session.Key}, {Token: session.Token, Key: other.Key}, {Token: session.Token, Key: session.Token}} {
-		if valid, err := auth.Valid(half); valid || err != nil {
+		if valid, err := auth.Access(half); valid != NoAccess || err != nil {
 			t.Errorf("%+v is valid, %v", half, err)
 		}
 	}
-	if valid, err := auth.Valid(session); !valid || err != nil {
-		t.Errorf("the whole session: %t, %v", valid, err)
+	if valid, err := auth.Access(session); valid != FullAccess || err != nil {
+		t.Errorf("the whole session: %d, %v", valid, err)
 	}
 	if known, _ := auth.Known(session.Token); !known {
 		t.Error("the token is not known")
@@ -120,8 +120,8 @@ func TestSessionNeedsKey(t *testing.T) {
 	if err := auth.Logout(session.Token); err != nil {
 		t.Fatal(err)
 	}
-	valid, _ := auth.Valid(session)
-	if known, _ := auth.Known(session.Token); valid || known {
+	valid, _ := auth.Access(session)
+	if known, _ := auth.Known(session.Token); valid != NoAccess || known {
 		t.Error("the session is still there after signing out")
 	}
 }
@@ -155,10 +155,10 @@ func TestTwoFactor(t *testing.T) {
 	if err != nil || len(recovery) != recoveryCodes {
 		t.Fatalf("recovery codes = %v, %v", recovery, err)
 	}
-	if valid, _ := auth.Valid(other); valid {
+	if valid, _ := auth.Access(other); valid != NoAccess {
 		t.Error("other browsers have to sign in again")
 	}
-	if valid, _ := auth.Valid(session); !valid {
+	if valid, _ := auth.Access(session); valid != FullAccess {
 		t.Error("this browser stays signed in")
 	}
 

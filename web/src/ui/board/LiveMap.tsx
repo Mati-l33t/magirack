@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { EMPTY_HOST } from '../../data/empty'
-import type { DeviceId, DockerId } from '../../data/types'
+import type { DeviceId } from '../../data/types'
 import { useApp } from '../../state/app'
 import { findHost } from '../../state/hosts'
 import { findNas } from '../../state/nas'
-import { dockerOf, isDocker, isServer, serverOf } from '../../state/route'
+import { isBox, isNas, isServer, serverOf } from '../../state/route'
 import { useTelemetry } from '../../state/telemetry'
 import { AttentionList } from '../Attention'
 import { Facts } from '../Facts'
@@ -79,14 +79,14 @@ function Details({ device: { id, name, state, level, problems, facts }, onClose 
 function Contents({ id }: { id: DeviceId }) {
   const current = useTelemetry((state) => state.current)
   if (isServer(id)) return <GuestTiles host={findHost(current, serverOf(id)) ?? EMPTY_HOST} />
-  const nas = id === 'nas' || isDocker(id) ? findNas(current, id) : null
-  if (!nas) return null
+  const nas = isBox(id) ? findNas(current, id) : undefined
+  if (!isBox(id) || !nas) return null
   const { disks, fileSystems, containers, cpu, memoryUsed, memoryTotal } = nas
   return (
     <div className="map-nas">
-      {id === 'nas' && <DiskTiles disks={disks} />}
-      {id === 'nas' && <FileSystems systems={fileSystems} disks={disks} />}
-      <ContainerTiles server={id === 'nas' ? 0 : dockerOf(id as DockerId)} containers={containers} />
+      {isNas(id) && <DiskTiles disks={disks} />}
+      {isNas(id) && <FileSystems systems={fileSystems} disks={disks} />}
+      <ContainerTiles server={id} containers={containers} />
       <div className="board-row">
         {cpu !== null && <Meter label="Processor" value={percent(cpu)} ratio={cpu} />}
         {memoryTotal > 0 && <Meter label="Memory" value={percent(memoryUsed / memoryTotal)} ratio={memoryUsed / memoryTotal} />}
@@ -98,17 +98,19 @@ function Contents({ id }: { id: DeviceId }) {
 /** How the devices are connected, and where the traffic is. */
 export function LiveMap({ devices }: { devices: BoardDevice[] }) {
   const current = useTelemetry((state) => state.current)
-  const { hosts, nas, dockers } = current
+  const { hosts, nasServers, dockers } = current
   const [opened, setOpened] = useState<DeviceId | null>(null)
   const map = useRoom<HTMLDivElement>(
-    hosts.reduce((total, { guests }) => total + guests.length, 0) + dockers.reduce((total, { containers }) => total + containers.length, 0) + (nas ? nas.disks.length + nas.fileSystems.length + nas.containers.length : 0),
+    hosts.reduce((total, { guests }) => total + guests.length, 0) +
+      dockers.reduce((total, { containers }) => total + containers.length, 0) +
+      nasServers.reduce((total, { disks, fileSystems, containers }) => total + disks.length + fileSystems.length + containers.length, 0),
     ROOM,
   )
   const details = devices.find(({ id }) => id === opened)
   const toggle = (id: DeviceId) => setOpened(id === opened ? null : id)
 
   const trunk = (['firewall', 'switch'] as const).flatMap((id) => devices.find((device) => device.id === id) ?? [])
-  const branches = devices.filter(({ id }) => isServer(id) || isDocker(id) || id === 'nas')
+  const branches = devices.filter(({ id }) => isServer(id) || isBox(id))
   const internet = trunk.find(({ id }) => id === 'firewall')
   const ups = devices.find(({ id }) => id === 'ups')
   const center = (index: number) => ((index + 0.5) / branches.length) * 100
@@ -182,7 +184,7 @@ export function LiveMap({ devices }: { devices: BoardDevice[] }) {
           <i className="tile" data-state="warning" />
           Needs attention
         </li>
-        {nas && <li>Disks fill up with used space</li>}
+        {nasServers.length > 0 && <li>Disks fill up with used space</li>}
         <li>Thicker lines carry more traffic</li>
       </ul>
       {details && <Details device={details} onClose={() => setOpened(null)} />}

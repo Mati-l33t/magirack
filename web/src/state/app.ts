@@ -6,8 +6,8 @@ import type { NasItem, NeighbourId } from '../data/types'
 import { usualKeyboard } from '../data/keyboards'
 import type { KeyboardId } from '../data/keyboards'
 import { leaveDisplay } from './display'
-import { closePopup, completeAddress, followDisplay, isDocker, isServer, openGuestRoute, openRoute, readRoute, rememberHome } from './route'
-import type { DeviceId, DockerId, Route, ServerId, SettingsSection } from './route'
+import { closePopup, completeAddress, followDisplay, isDocker, isNas, isServer, openGuestRoute, openRoute, readRoute, rememberHome } from './route'
+import type { DeviceId, DockerId, NasId, Route, ServerId, SettingsSection } from './route'
 
 export type { DeviceId }
 export type Theme = 'dark' | 'light'
@@ -36,16 +36,20 @@ interface Preferences {
   integrations: Record<IntegrationId, boolean>
   /** Servers seen last, so that the rack has its size before the data arrives. */
   servers: ServerId[]
+  nasServers: NasId[]
   dockers: DockerId[]
 }
 
-interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'alerts'> {
+type Machines = Pick<Preferences, 'servers' | 'nasServers' | 'dockers'>
+
+interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'panel'> {
   heat: boolean
   /** Device, sign or console screen below the pointer. */
   hovered: DeviceId | 'console' | null
   selected: DeviceId | null
   /** Server that was opened last. */
   lastServer: ServerId | null
+  lastNas: NasId | null
   lastDocker: DockerId | null
   section: string
   guestKey: string | null
@@ -65,8 +69,7 @@ interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'alerts'>
   openGuest: (host: string, id: number) => void
   closeGuest: () => void
   setIntegration: (id: IntegrationId, enabled: boolean) => void
-  setServers: (servers: ServerId[]) => void
-  setDockers: (dockers: DockerId[]) => void
+  setMachines: (machines: Machines) => void
 }
 
 /** A server opens only to show where its heat is. */
@@ -77,7 +80,7 @@ export const showsInside = ({ selected, heat }: Pick<AppState, 'selected' | 'hea
 export const coversRack = ({ selected, fullscreen }: Pick<AppState, 'selected' | 'fullscreen'>) => selected !== null && fullscreen
 
 /** Devices next to the servers. The live data switches them on, the demo has them all. */
-const INTEGRATIONS: Preferences['integrations'] = { nas: isDemo, firewall: isDemo, switch: isDemo, ups: isDemo }
+const INTEGRATIONS: Preferences['integrations'] = { firewall: isDemo, switch: isDemo, ups: isDemo }
 
 export const useApp = create<AppState>()(
   persist(
@@ -94,6 +97,7 @@ export const useApp = create<AppState>()(
       hovered: null,
       selected: readRoute().device,
       lastServer: null,
+      lastNas: null,
       lastDocker: null,
       section: readRoute().section,
       guestKey: readRoute().guestKey,
@@ -101,9 +105,10 @@ export const useApp = create<AppState>()(
       settings: readRoute().settings,
       board: readRoute().board,
       wall: readRoute().wall,
-      alerts: readRoute().alerts,
+      panel: readRoute().panel,
       integrations: INTEGRATIONS,
       servers: [],
+      nasServers: [],
       dockers: [],
       setTheme: (theme) => set({ theme }),
       // The heat shows on the rack, so turning it on uncovers the rack.
@@ -121,12 +126,11 @@ export const useApp = create<AppState>()(
       openGuest: openGuestRoute,
       closeGuest: closePopup,
       setIntegration: (id, enabled) => set(({ integrations }) => ({ integrations: { ...integrations, [id]: enabled } })),
-      setServers: (servers) => set({ servers }),
-      setDockers: (dockers) => set({ dockers }),
+      setMachines: (machines) => set(machines),
     }),
     {
       name: isDemo ? 'magirack-demo' : 'magirack',
-      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers, dockers }): Preferences => ({
+      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers, nasServers, dockers }): Preferences => ({
         theme,
         quality,
         range,
@@ -137,6 +141,7 @@ export const useApp = create<AppState>()(
         hiddenUpdate,
         integrations,
         servers,
+        nasServers,
         dockers,
       }),
       merge: (stored, initial) => {
@@ -150,17 +155,18 @@ export const useApp = create<AppState>()(
 /** Keeps the selection in step with the address. The demo leaves pages whose integration is off. */
 export function followRoute() {
   const sync = () => {
-    const { integrations, servers, lastServer, lastDocker } = useApp.getState()
+    const { integrations, servers, lastServer, lastNas, lastDocker } = useApp.getState()
     if (servers.length > 0 && completeAddress(servers[0])) return
     const route = readRoute()
-    const { device, section, guestKey, nasItem, settings, board, wall, alerts } = route
+    const { device, section, guestKey, nasItem, settings, board, wall, panel } = route
     const server = device !== null && isServer(device) ? device : null
+    const nas = device !== null && isNas(device) ? device : null
     const docker = device !== null && isDocker(device) ? device : null
-    const available = !isDemo || device === null || server !== null || docker !== null || integrations[device as IntegrationId]
+    const available = !isDemo || device === null || server !== null || nas !== null || docker !== null || integrations[device as IntegrationId]
     if (!available) return openRoute(null)
     rememberHome(route)
-    if (!wall && device === null && settings === null && !alerts) leaveDisplay()
-    useApp.setState({ selected: device, lastServer: server ?? lastServer, lastDocker: docker ?? lastDocker, section, guestKey, nasItem, settings, board, wall, alerts })
+    if (!wall && device === null && settings === null && panel === null) leaveDisplay()
+    useApp.setState({ selected: device, lastServer: server ?? lastServer, lastNas: nas ?? lastNas, lastDocker: docker ?? lastDocker, section, guestKey, nasItem, settings, board, wall, panel })
   }
   sync()
   window.addEventListener('hashchange', sync)

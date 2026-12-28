@@ -3,7 +3,7 @@ import { EMPTY } from '../data/empty'
 import { isDemo, source } from '../data/source'
 import type { Problem, Telemetry } from '../data/types'
 import { useApp } from './app'
-import { dockerDevice, serverDevice } from './route'
+import { dockerDevice, nasDevice, serverDevice } from './route'
 import { useSession } from './session'
 
 /** Seconds of live data that charts show. */
@@ -42,8 +42,8 @@ function update(change: Partial<TelemetryState>) {
 /** Nothing can be started or stopped in the past. */
 const withoutControl = (sample: Telemetry): Telemetry => ({
   ...sample,
-  control: { nas: false },
   hosts: sample.hosts.map((host) => ({ ...host, control: { guests: false, consoles: false } })),
+  nasServers: sample.nasServers.map((nas) => ({ ...nas, control: false })),
   dockers: sample.dockers.map((docker) => ({ ...docker, control: false })),
 })
 
@@ -60,11 +60,13 @@ export function goLive() {
 
 /** Puts servers in the rack as soon as they are connected. */
 function showServers(telemetry: Telemetry) {
-  const { servers, dockers, setServers, setDockers } = useApp.getState()
-  const hosts = telemetry.hosts.map(({ id }) => serverDevice(id))
-  if (hosts.join() !== servers.join()) setServers(hosts)
-  const containers = telemetry.dockers.map(({ id }) => dockerDevice(id))
-  if (containers.join() !== dockers.join()) setDockers(containers)
+  const { servers, nasServers, dockers, setMachines } = useApp.getState()
+  const machines = {
+    servers: telemetry.hosts.map(({ id }) => serverDevice(id)),
+    nasServers: telemetry.nasServers.map(({ id }) => nasDevice(id)),
+    dockers: telemetry.dockers.map(({ id }) => dockerDevice(id)),
+  }
+  if (Object.values(machines).join() !== [servers, nasServers, dockers].join()) setMachines(machines)
 }
 
 /** Puts the other devices in the rack as soon as they are connected. */
@@ -72,7 +74,7 @@ function showDevices(telemetry: Telemetry) {
   const { integrations, setIntegration } = useApp.getState()
   // Right after a start of MagiRack nobody knows yet whether the firewall has a UPS.
   const waits = telemetry.ups === null && telemetry.firewall?.details?.waiting
-  for (const id of ['nas', 'firewall', 'switch', ...(waits ? [] : (['ups'] as const))] as const) {
+  for (const id of ['firewall', 'switch', ...(waits ? [] : (['ups'] as const))] as const) {
     const connected = telemetry[id] !== null
     if (integrations[id] !== connected) setIntegration(id, connected)
   }

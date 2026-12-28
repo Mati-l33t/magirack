@@ -20,7 +20,7 @@ var (
 	htmlTags = regexp.MustCompile(`<[^>]*>`)
 
 	alertLevels = map[string]int{
-		"INFO": levelInfo, "NOTICE": levelNotice, "WARNING": levelWarning, "ERROR": levelError, "CRITICAL": 2, "ALERT": 1, "EMERGENCY": 0,
+		"INFO": nas.LevelInfo, "NOTICE": nas.LevelNotice, "WARNING": nas.LevelWarning, "ERROR": nas.LevelError, "CRITICAL": 2, "ALERT": 1, "EMERGENCY": 0,
 	}
 	signIns = map[string]string{
 		"API_KEY": "with an API key", "LOGIN_PASSWORD": "with a password", "LOGIN_TWOFACTOR": "with a password and a second factor",
@@ -116,7 +116,7 @@ func (a *activity) addStart(started date) {
 		return
 	}
 	a.started = started.Milliseconds
-	a.lines = append(a.lines, nas.LogLine{Time: started.Milliseconds / 1000 * 1_000_000, Level: levelNotice, Source: nas.TrueNAS, Text: "System started"})
+	a.lines = append(a.lines, nas.LogLine{Time: started.Milliseconds / 1000 * 1_000_000, Level: nas.LevelNotice, Source: nas.TrueNAS, Text: "System started"})
 }
 
 // addAlerts also writes down what TrueNAS warns about.
@@ -131,7 +131,7 @@ func (a *activity) addAlerts(alerts []alert) {
 		a.alerts[entry.ID] = true
 		level, known := alertLevels[entry.Level]
 		if !known {
-			level = levelWarning
+			level = nas.LevelWarning
 		}
 		text := strings.Join(strings.Fields(html.UnescapeString(htmlTags.ReplaceAllString(entry.Text, " "))), " ")
 		a.lines = append(a.lines, nas.LogLine{Time: entry.Time.Milliseconds * 1000, Level: level, Source: nas.TrueNAS, Text: text})
@@ -149,7 +149,7 @@ func (a *activity) take() []nas.LogLine {
 
 // line returns false for what is not worth a line.
 func (e action) line(reader string) (nas.LogLine, bool) {
-	line := nas.LogLine{Time: e.Time * 1_000_000, Level: levelInfo, Source: e.User}
+	line := nas.LogLine{Time: e.Time * 1_000_000, Level: nas.LevelInfo, Source: e.User}
 	// TrueNAS itself, and pages that were opened with a ticket, have no name.
 	if e.User == "" || strings.HasPrefix(e.User, ".") {
 		line.Source = nas.TrueNAS
@@ -163,10 +163,10 @@ func (e action) line(reader string) (nas.LogLine, bool) {
 		if e.Data.Reason != "" {
 			line.Text += ": " + e.Data.Reason
 		}
-		line.Level = levelNotice
+		line.Level = nas.LevelNotice
 	case "AUTHENTICATION":
 		if !e.Success {
-			line.Level = levelWarning
+			line.Level = nas.LevelWarning
 			line.Text = fmt.Sprintf("Sign-in as %q from %s failed: %s", e.Data.Credentials.Data.User, e.Address, readable(e.Data.Error))
 			break
 		}
@@ -192,9 +192,9 @@ func (e action) line(reader string) (nas.LogLine, bool) {
 		}
 		switch {
 		case !e.Data.Authorized:
-			line.Level, line.Text = levelWarning, line.Text+" (not allowed)"
+			line.Level, line.Text = nas.LevelWarning, line.Text+" (not allowed)"
 		case !e.Success:
-			line.Level, line.Text = levelWarning, line.Text+" (failed)"
+			line.Level, line.Text = nas.LevelWarning, line.Text+" (failed)"
 		}
 	}
 	return line, line.Text != ""

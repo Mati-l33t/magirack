@@ -34,6 +34,7 @@ type Limits struct {
 
 // Source names a device that findings are about: the ID of a Proxmox server or one of these.
 const (
+	// SourceNAS is followed by a slash and the number, except for the first one.
 	SourceNAS = "nas"
 	// SourceDocker is followed by the number of the Docker server.
 	SourceDocker   = "docker/"

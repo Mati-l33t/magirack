@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,7 +50,7 @@ type TargetInfo struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	Name string `json:"name"`
-	// Place is the server that messages go to.
+	// Place is the server or the email address that messages go to.
 	Place   string `json:"place"`
 	Serious bool   `json:"serious"`
 	// SentAt is when the last message got through since the start, or nil.
@@ -72,9 +73,11 @@ type Sender struct {
 	store  *store.Store
 	log    *slog.Logger
 	client *http.Client
-	wake   chan struct{}
-	stop   context.CancelFunc
-	done   sync.WaitGroup
+	// roots sign the certificates of mail servers. Those of the system are used when it is nil.
+	roots *x509.CertPool
+	wake  chan struct{}
+	stop  context.CancelFunc
+	done  sync.WaitGroup
 
 	mu        sync.Mutex
 	targets   []Target
@@ -228,6 +231,9 @@ func (s *Sender) post(ctx context.Context, target Target, message Message) error
 	if !known {
 		return ErrUnknownTarget
 	}
+	if service.send != nil {
+		return service.send(ctx, s, target, message)
+	}
 	address, content := service.request(target, message)
 	body, err := json.Marshal(content)
 	if err != nil {
@@ -258,7 +264,7 @@ func (s *Sender) answer(request *http.Request, service service) ([]byte, error) 
 		if strings.Contains(err.Error(), "certificate") {
 			return nil, fmt.Errorf("the certificate of %s is not trusted", request.URL.Host)
 		}
-		return nil, fmt.Errorf("%s does not answer", request.URL.Host)
+		return nil, fmt.Errorf("there is no answer from %s", request.URL.Host)
 	}
 	defer response.Body.Close()
 	content, err := io.ReadAll(io.LimitReader(response.Body, largestAnswer))
@@ -283,8 +289,12 @@ func (s *Sender) Targets() []TargetInfo {
 	list := make([]TargetInfo, len(s.targets))
 	for index, target := range s.targets {
 		current := s.stateOf(target.ID)
+		goal := place(target.Address)
+		if service := services[target.Kind]; service.place != nil {
+			goal = service.place(target)
+		}
 		list[index] = TargetInfo{
-			ID: target.ID, Kind: target.Kind, Name: target.Name, Place: place(target.Address), Serious: target.Serious,
+			ID: target.ID, Kind: target.Kind, Name: target.Name, Place: goal, Serious: target.Serious,
 			SentAt: current.sentAt, Problem: current.problem,
 		}
 	}
@@ -305,7 +315,7 @@ func (s *Sender) Add(ctx context.Context, target Target, options Options) error 
 	if !known {
 		return ErrUnknownTarget
 	}
-	for _, field := range []*string{&target.Name, &target.Address, &target.Secret, &target.Chat} {
+	for _, field := range []*string{&target.Name, &target.Address, &target.Secret, &target.Chat, &target.User, &target.From, &target.To} {
 		*field = strings.TrimSpace(*field)
 		if len(*field) > longestField {
 			return errLong

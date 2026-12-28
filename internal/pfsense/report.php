@@ -10,7 +10,7 @@
 
 const ADDRESS = '{{ADDRESS}}';
 const KEY = '{{KEY}}';
-const VERSION = 2;
+const VERSION = 3;
 
 const LOGS = ['system', 'filter', 'gateways', 'dhcpd', 'auth', 'openvpn', 'ipsec', 'wireguard', 'ppp', 'resolver', 'routing', 'ntpd'];
 /** Lines of every log to look back at after a start. */
@@ -176,11 +176,34 @@ function services(): array {
 		if (!empty($service['name'])) {
 			$services[] = [
 				'name' => (string) $service['name'], 'description' => html_entity_decode(strip_tags((string) ($service['description'] ?? ''))),
-				'enabled' => is_service_enabled($service['name']), 'running' => (bool) ($service['status'] ?? get_service_status($service)),
+				'enabled' => is_enabled((string) $service['name']), 'running' => (bool) ($service['status'] ?? get_service_status($service)),
 			];
 		}
 	}
 	return $services;
+}
+
+/**
+ * pfSense takes the service of a package as enabled when it does not know better.
+ * This looks where the package keeps its switch. Without one it counts as turned
+ * off, because nobody needs a message about something that was never turned on.
+ */
+function is_enabled(string $name): bool {
+	if (!in_array($name, array_column(entries('installedpackages/service'), 'name'), true)) {
+		return is_service_enabled($name);
+	}
+	$is_on = fn(string $path) => config_get_path("installedpackages/$path") === 'on';
+	$has_active = fn(string $path) => in_array('on', array_column(entries("installedpackages/$path"), 'enable'), true);
+	return match ($name) {
+		// An empty value means on. With a shared address it only runs on the firewall that has it at the moment.
+		'haproxy' => !in_array(config_get_path('installedpackages/haproxy/enable'), [null, false], true)
+			&& !config_get_path('installedpackages/haproxy/carpdev'),
+		'nut' => !in_array(config_get_path('installedpackages/nut/config/0/type'), [null, '', 'disabled'], true),
+		'squid' => $is_on('squid/config/0/enable_squid'),
+		'suricata' => $has_active('suricata/rule'),
+		'snort' => $has_active('snortglobal/rule'),
+		default => $is_on("$name/config/0/enable"),
+	};
 }
 
 function vpn(): array {

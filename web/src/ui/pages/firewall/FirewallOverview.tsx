@@ -6,6 +6,7 @@ import { bytes, count, duration, megabits, milliseconds, percent } from '../../f
 import { Meter } from '../../Meter'
 import { RecordedChart, RecordingToolbar } from '../../RecordedChart'
 import { openSettings } from '../../../state/route'
+import { useIsOwner } from '../../../state/session'
 import { ChevronIcon } from '../../icons'
 import { useRecording } from '../../useRecording'
 import { DynamicNames, Gateways } from './Gateways'
@@ -83,6 +84,7 @@ function MoreOffer() {
 export function FirewallOverview() {
   const { details, cpu, memoryUsed, memoryTotal, states, statesLimit, newPerMinute, uptime, networks } = useFirewall()
   const recording = useRecording('firewall')
+  const owner = useIsOwner()
   const attention = useAttention().filter(({ page, id }) => page.startsWith('/firewall') && id !== 'firewall')
   const used = states / (statesLimit || 1)
   return (
@@ -92,7 +94,7 @@ export function FirewallOverview() {
           <AttentionList items={attention} />
         </section>
       )}
-      {details ? <Silence details={details} /> : <MoreOffer />}
+      {details ? <Silence details={details} /> : owner && <MoreOffer />}
       {details && <Gateways gateways={details.gateways} />}
       <RecordingToolbar recording={recording} />
       <div className="halves">

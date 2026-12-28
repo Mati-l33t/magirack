@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/auth"
+	"github.com/Mati-l33t/magirack/internal/store"
 )
 
 const (
@@ -31,6 +32,10 @@ type sessionKey struct {
 type sessionState struct {
 	SetupNeeded bool `json:"setupNeeded"`
 	SignedIn    bool `json:"signedIn"`
+	// ViewOnly means that this browser may look and nothing else.
+	ViewOnly bool `json:"viewOnly"`
+	// Brand is only for somebody who is signed in.
+	Brand store.Brand `json:"brand"`
 	// Docker decides which commands the sign-in page shows.
 	Docker bool `json:"docker"`
 }
@@ -47,7 +52,15 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, err)
 		return
 	}
-	s.reply(w, http.StatusOK, sessionState{SetupNeeded: needed, SignedIn: s.validSession(r), Docker: s.Isolated})
+	access := s.access(r)
+	state := sessionState{SetupNeeded: needed, SignedIn: access != auth.NoAccess, ViewOnly: access == auth.ViewAccess, Docker: s.Isolated}
+	if state.SignedIn {
+		if state.Brand, err = s.Store.Brand(); err != nil {
+			s.internalError(w, err)
+			return
+		}
+	}
+	s.reply(w, http.StatusOK, state)
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +140,7 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrWrongCode), errors.Is(err, auth.ErrWrongTwoFactor):
 		s.Log.Warn("failed sign-in", "address", s.clientAddress(r), "reason", err)
 		s.reply(w, http.StatusForbidden, failure{err.Error()})
-	case errors.Is(err, auth.ErrPassword):
+	case errors.Is(err, auth.ErrPassword), errors.Is(err, auth.ErrSamePassword):
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
 	case errors.Is(err, auth.ErrCodeNeeded):
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
@@ -155,16 +168,21 @@ func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie 
 	}
 }
 
-func (s *Server) validSession(r *http.Request) bool {
+func (s *Server) access(r *http.Request) auth.Access {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return false
+		return auth.NoAccess
 	}
-	valid, err := s.Auth.Valid(auth.Session{Token: cookie.Value, Key: keyOf(r)})
+	access, err := s.Auth.Access(auth.Session{Token: cookie.Value, Key: keyOf(r)})
 	if err != nil {
 		s.Log.Error("checking a session", "error", err)
+		return auth.NoAccess
 	}
-	return valid
+	return access
+}
+
+func (s *Server) validSession(r *http.Request) bool {
+	return s.access(r) != auth.NoAccess
 }
 
 func keyOf(r *http.Request) string {
@@ -190,13 +208,17 @@ func (s *Server) forPictures(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) signedIn(next http.Handler) http.Handler {
+// allow lets in who is signed in with at least this access.
+func (s *Server) allow(needed auth.Access, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.validSession(r) {
+		switch access := s.access(r); {
+		case access == auth.NoAccess:
 			s.reply(w, http.StatusUnauthorized, failure{"sign in first"})
-			return
+		case access < needed:
+			s.reply(w, http.StatusForbidden, failure{"this login can only look"})
+		default:
+			next.ServeHTTP(w, r)
 		}
-		next.ServeHTTP(w, r)
 	})
 }
 

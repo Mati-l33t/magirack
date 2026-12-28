@@ -1,5 +1,6 @@
 import { source } from '../../../data/source'
 import type { Container, Machine, NasItem } from '../../../data/types'
+import { isNas } from '../../../state/route'
 import { ProfileEditor } from '../../editor/ProfileEditor'
 import { fallbackOf, iconOf, isContainer, nameOf, usualIconOf } from './nasItem'
 
@@ -16,7 +17,7 @@ export function NasItemEditor({ item, entry, onDone }: NasItemEditorProps) {
   return (
     <ProfileEditor
       usualName={entry.name}
-      keeper={isContainer(entry) ? 'Docker' : item.server === 0 ? 'The NAS' : 'The server'}
+      keeper={isContainer(entry) ? 'Docker' : isNas(item.server) ? 'The NAS' : 'The server'}
       profile={{ name: entry.title ?? '', icon: entry.ownIcon, apps: entry.apps ?? [] }}
       usualIcon={usualIconOf(entry)}
       fallback={fallbackOf(entry)}

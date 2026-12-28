@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/pfsense"
+	"github.com/Mati-l33t/magirack/internal/store"
 )
 
 func TestFirewallRates(t *testing.T) {
@@ -68,14 +69,14 @@ func TestFirewallAttention(t *testing.T) {
 
 func TestSeenDevices(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	service := &Service{nas: newNASWatcher("NAS", SourceNAS, nil, nil, log), firewall: newFirewallWatcher(log)}
+	service := &Service{nas: []*nasWatcher{newNASWatcher(NASDevice{Kind: store.KindNAS}, nil, nil, log)}, firewall: newFirewallWatcher(log)}
 	if got := service.SeenDevices(); got == nil || len(got) != 0 {
 		t.Errorf("without a firewall: %v", got)
 	}
 	service.firewall.latest = &Firewall{devices: []pfsense.Device{
 		{Address: "192.0.2.10", Hardware: "02:00:5e:10:00:01", Network: "LAN"}, {Address: "192.0.2.11", Network: "LAN"}, {Address: "192.0.2.12", Network: "LAN"},
 	}}
-	service.nas.latest = &NAS{Name: "nas", address: "192.0.2.11"}
+	service.nas[0].latest = &NAS{Name: "nas", address: "192.0.2.11"}
 	service.history = []Sample{{Hosts: []Host{{ID: "2.pve", Name: "pve", addresses: []string{"192.0.2.12"}, Guests: []Guest{{ID: 104, Name: "wiki", Address: new("192.0.2.10")}, {ID: 105, Name: "off"}}}}}}
 	want := []SeenDevice{
 		{Address: "192.0.2.10", Hardware: "02:00:5e:10:00:01", Network: "LAN", Name: "wiki", Page: "/server/2.pve/104"},

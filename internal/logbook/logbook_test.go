@@ -11,6 +11,9 @@ import (
 	"github.com/Mati-l33t/magirack/internal/store"
 )
 
+// server is not the first one, so that a forgotten number is noticed.
+const server = 4
+
 type bench struct {
 	t        *testing.T
 	database *store.Store
@@ -31,11 +34,7 @@ func newBench(t *testing.T) *bench {
 }
 
 func (b *bench) restart() {
-	b.t.Helper()
-	var err error
-	if b.book, err = New(b.database, slog.New(slog.DiscardHandler)); err != nil {
-		b.t.Fatal(err)
-	}
+	b.book = New(b.database, slog.New(slog.DiscardHandler))
 	b.book.now = func() time.Time { return b.now }
 }
 
@@ -49,12 +48,12 @@ func (b *bench) line(ago time.Duration, level int, text string) nas.LogLine {
 }
 
 func (b *bench) receive(boot string, uptime time.Duration, lines ...nas.LogLine) bool {
-	return b.book.Receive(nas.Report{Boot: boot, Uptime: uptime.Seconds(), Log: lines})
+	return b.book.Receive(server, nas.Report{Boot: boot, Uptime: uptime.Seconds(), Log: lines})
 }
 
 func (b *bench) stops(want int) []Stop {
 	b.t.Helper()
-	stops, err := b.book.Stops()
+	stops, err := b.book.Stops(server)
 	if err != nil || len(stops) != want {
 		b.t.Fatalf("%d stops, want %d, error %v", len(stops), want, err)
 	}
@@ -117,11 +116,27 @@ func TestLostConnection(t *testing.T) {
 	b.now = b.now.Add(2 * time.Hour)
 	b.receive("first", 3*time.Hour)
 	b.stops(0)
-	if err := b.book.Forget(); err != nil {
+	if err := b.book.Forget(server); err != nil {
 		t.Fatal(err)
 	}
 	b.receive("of another server", time.Hour)
 	b.stops(0)
+}
+
+func TestSeveralNAS(t *testing.T) {
+	b := newBench(t)
+	b.receive("first", time.Hour, b.line(0, 6, "all is well"))
+	b.now = b.now.Add(time.Hour)
+	if b.book.Receive(server+1, nas.Report{Boot: "of another server", Uptime: 60}) {
+		t.Error("another server counts as a restart")
+	}
+	b.stops(0)
+	if !b.receive("second", time.Minute) || b.book.Receive(server+1, nas.Report{Boot: "of another server", Uptime: 60}) {
+		t.Error("the crash is not only news about its own server")
+	}
+	if lines, err := b.book.Lines(server+1, store.LogQuery{Before: b.now.UnixMicro(), Level: 7, Limit: 10}); err != nil || len(lines) != 0 {
+		t.Errorf("lines = %+v, %v", lines, err)
+	}
 }
 
 func TestLines(t *testing.T) {
@@ -144,7 +159,7 @@ func TestLines(t *testing.T) {
 		if test.query.Before == 0 {
 			test.query.Before = b.now.Add(time.Second).UnixMicro()
 		}
-		lines, err := b.book.Lines(test.query)
+		lines, err := b.book.Lines(server, test.query)
 		if err != nil || len(lines) != test.want {
 			t.Errorf("%+v: %d lines, want %d, error %v", test.query, len(lines), test.want, err)
 		}
@@ -159,16 +174,16 @@ func TestTooMuchLog(t *testing.T) {
 		lines[index] = b.line(time.Duration(len(lines)-index)*time.Millisecond, 6, strings.Repeat("ä", longestText))
 	}
 	b.receive("first", time.Hour, lines...)
-	saved, err := b.book.Lines(store.LogQuery{Before: b.now.Add(time.Second).UnixMicro(), Level: 7, Limit: len(lines)})
+	saved, err := b.book.Lines(server, store.LogQuery{Before: b.now.Add(time.Second).UnixMicro(), Level: 7, Limit: len(lines)})
 	if err != nil || len(saved) != mostAtOnce || saved[len(saved)-1].Time != lines[len(lines)-1].Time {
 		t.Fatalf("%d lines, %v", len(saved), err)
 	}
 	if text := saved[0].Text; len(text) > longestText || !utf8.ValidString(text) {
 		t.Errorf("a text of %d bytes", len(text))
 	}
-	b.book.added = cleanAfter
+	b.book.part(server).added = cleanAfter
 	b.receive("first", time.Hour)
-	if b.book.added != 0 {
+	if b.book.part(server).added != 0 {
 		t.Error("many new lines have to be followed by a cleaning")
 	}
 }
@@ -182,7 +197,7 @@ func TestCleaning(t *testing.T) {
 	b.receive("second", 24*time.Hour, b.line(0, 6, "an ordinary day"))
 	b.now = b.now.Add(keepLines + time.Hour)
 	b.receive("second", keepLines, b.line(0, 6, "now"))
-	lines, err := b.book.Lines(store.LogQuery{Before: b.now.Add(time.Second).UnixMicro(), Level: 7, Limit: 10})
+	lines, err := b.book.Lines(server, store.LogQuery{Before: b.now.Add(time.Second).UnixMicro(), Level: 7, Limit: 10})
 	if err != nil || len(lines) != 2 || lines[0].Text != "before the freeze" || lines[1].Text != "now" {
 		t.Errorf("lines = %+v, %v", lines, err)
 	}

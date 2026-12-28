@@ -5,14 +5,16 @@ import { isDemo } from '../../data/source'
 import { useApp } from '../../state/app'
 import type { IntegrationId, Quality } from '../../state/app'
 import { closeSettings, openSettings } from '../../state/route'
-import type { SettingsSection } from '../../state/route'
 import { useRelease } from '../../state/release'
-import { useSession } from '../../state/session'
+import { useIsOwner, useSession } from '../../state/session'
 import { CloseIcon } from '../icons'
 import { Segments } from '../Segments'
 import type { Choice } from '../Segments'
 import { AboutSettings } from './AboutSettings'
+import { AddDevice } from './AddDevice'
+import type { DeviceChoice } from './AddDevice'
 import { AlertSettings } from './AlertSettings'
+import { BrandSettings } from './BrandSettings'
 import { useConnectionStates } from './connectionState'
 import { DockerSettings } from './DockerSettings'
 import { FirewallSettings } from './FirewallSettings'
@@ -27,6 +29,8 @@ import { SwitchSettings } from './SwitchSettings'
 import { ThemeChoice } from './ThemeChoice'
 import { TwoFactorSettings } from './TwoFactorSettings'
 import { UpsSettings } from './UpsSettings'
+import { ViewLoginSettings } from './ViewLoginSettings'
+import { WebsiteSettings } from './WebsiteSettings'
 
 const QUALITIES: Choice<Quality>[] = [
   { id: 'auto', name: 'Auto' },
@@ -36,19 +40,31 @@ const QUALITIES: Choice<Quality>[] = [
 
 function Appearance() {
   const { quality, setQuality } = useApp()
+  const owner = useIsOwner()
   return (
     <>
       <ThemeChoice />
       <Setting title="Graphics quality" detail="Auto lowers the quality when the rack does not move smoothly.">
         <Segments label="Graphics quality" options={QUALITIES} value={quality} onChange={setQuality} />
       </Setting>
+      {owner && <BrandSettings />}
       <SignSettings />
     </>
   )
 }
 
-function Account() {
+function SignOut() {
   const signOut = useSession((state) => state.signOut)
+  return (
+    <Setting title="This browser" detail="You stay signed in for 30 days.">
+      <button type="button" className="button" onClick={signOut}>
+        Sign out
+      </button>
+    </Setting>
+  )
+}
+
+function Account() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
 
@@ -92,12 +108,9 @@ function Account() {
           {message.text}
         </p>
       )}
+      <ViewLoginSettings />
       <KnownProxies />
-      <Setting title="This browser" detail="You stay signed in for 30 days.">
-        <button type="button" className="button" onClick={signOut}>
-          Sign out
-        </button>
-      </Setting>
+      <SignOut />
     </>
   )
 }
@@ -113,68 +126,88 @@ function Integration({ id, name }: { id: IntegrationId; name: string }) {
   )
 }
 
-interface Section {
-  id: SettingsSection
-  name: string
-  /** What the part is about, below its heading. */
-  detail: string
+interface Section extends DeviceChoice {
   body: () => ReactNode
 }
 
-const SECTIONS: { group: string; items: Section[] }[] = [
+const DEVICES: Section[] = [
+  { id: 'proxmox', name: 'Proxmox', detail: 'Servers, VMs and containers', several: true, body: ProxmoxSettings },
   {
-    group: 'Connections',
+    id: 'nas',
+    name: 'NAS',
+    detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, with disks, RAID and apps',
+    several: true,
+    body: NasSettings,
+  },
+  { id: 'docker', name: 'Docker', detail: 'Servers with containers, also those that you manage with Portainer', several: true, body: DockerSettings },
+  {
+    id: 'pfsense',
+    name: 'pfSense',
+    detail: 'Internet traffic, blocked connections and your networks',
+    body: isDemo ? () => <Integration id="firewall" name="pfSense" /> : FirewallSettings,
+  },
+  {
+    id: 'switch',
+    name: 'Network switch',
+    detail: 'Ports, link speed and traffic',
+    body: isDemo ? () => <Integration id="switch" name="the network switch" /> : SwitchSettings,
+  },
+  {
+    id: 'ups',
+    name: 'UPS',
+    detail: 'Battery backup: power cuts, charge and load',
+    body: isDemo ? () => <Integration id="ups" name="the UPS" /> : UpsSettings,
+  },
+  { id: 'websites', name: 'Websites', detail: 'Alerts when a page is down or its certificate runs out', body: WebsiteSettings },
+]
+
+const APPEARANCE: Section = { id: 'appearance', name: 'Appearance', detail: 'The room, the graphics and the names', body: Appearance }
+const INSTALL: Section = { id: 'install', name: 'Install app', detail: 'An icon of its own, without the browser around it', body: InstallSettings }
+const ABOUT: Section = { id: 'about', name: 'About', detail: 'Version and updates', body: AboutSettings }
+
+interface Group {
+  group: string
+  items: Section[]
+}
+
+const SECTIONS: Group[] = [
+  {
+    group: 'Devices',
     items: [
-      { id: 'proxmox', name: 'Proxmox', detail: 'Servers, VMs and containers', body: ProxmoxSettings },
-      {
-        id: 'nas',
-        name: 'NAS',
-        detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, with disks, RAID and apps',
-        body: isDemo ? () => <Integration id="nas" name="the NAS" /> : NasSettings,
-      },
-      { id: 'docker', name: 'Docker', detail: 'Servers with containers, also those that you manage with Portainer', body: DockerSettings },
-      {
-        id: 'pfsense',
-        name: 'pfSense',
-        detail: 'Internet traffic, blocked connections and your networks',
-        body: isDemo ? () => <Integration id="firewall" name="pfSense" /> : FirewallSettings,
-      },
-      {
-        id: 'switch',
-        name: 'Network switch',
-        detail: 'Ports, link speed and traffic',
-        body: isDemo ? () => <Integration id="switch" name="the network switch" /> : SwitchSettings,
-      },
-      {
-        id: 'ups',
-        name: 'UPS',
-        detail: 'Battery backup: power cuts, charge and load',
-        body: isDemo ? () => <Integration id="ups" name="the UPS" /> : UpsSettings,
-      },
+      ...DEVICES,
+      { id: 'add', name: 'Add a device', detail: 'Everything is optional, and you can remove it again', body: () => <AddDevice choices={DEVICES} /> },
     ],
   },
   {
     group: 'MagiRack',
     items: [
-      { id: 'alerts', name: 'Alerts', detail: 'Messages to your phone or chat, and what counts as a problem', body: AlertSettings },
-      { id: 'appearance', name: 'Appearance', detail: 'The room, the graphics and the names on the rack', body: Appearance },
-      { id: 'install', name: 'Install app', detail: 'An icon of its own, without the browser around it', body: InstallSettings },
-      ...(isDemo ? [] : [{ id: 'account' as const, name: 'Account', detail: 'Two-factor login and your password', body: Account }]),
-      { id: 'about', name: 'About', detail: 'Version and updates', body: AboutSettings },
+      { id: 'alerts', name: 'Alerts', detail: 'Messages by phone, chat or email, and what counts as a problem', body: AlertSettings },
+      APPEARANCE,
+      INSTALL,
+      ...(isDemo ? [] : [{ id: 'account' as const, name: 'Account', detail: 'Two-factor login and passwords', body: Account }]),
+      ABOUT,
     ],
   },
 ]
+
+/** What the view-only login can set, all of it only for its own browser. */
+const VIEW_SECTIONS: Group[] = [
+  {
+    group: 'MagiRack',
+    items: [APPEARANCE, INSTALL, { id: 'account', name: 'Account', detail: 'This login can look, but not change anything', body: SignOut }, ABOUT],
+  },
+]
+
 /** On phones the sections are a row that is wider than the screen. */
 const showTab = (tab: HTMLElement | null) => {
   tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
 }
 
-const ALL_SECTIONS = SECTIONS.flatMap(({ items }) => items)
-
 export function SettingsPage() {
   const settings = useApp((state) => state.settings)
   const hasUpdate = useRelease((state) => state.status?.available != null)
   const stateOf = useConnectionStates()
+  const owner = useIsOwner()
   const open = settings !== null
 
   useEffect(() => {
@@ -187,7 +220,9 @@ export function SettingsPage() {
   }, [open])
 
   if (!settings) return null
-  const { id: current, name: title, detail, body: Body } = ALL_SECTIONS.find(({ id }) => id === settings) ?? ALL_SECTIONS[0]
+  const groups = owner ? SECTIONS : VIEW_SECTIONS
+  const sections = groups.flatMap(({ items }) => items)
+  const { id: current, name: title, detail, body: Body } = sections.find(({ id }) => id === settings) ?? sections[0]
   const connection = stateOf(current)
   return (
     <article
@@ -200,11 +235,13 @@ export function SettingsPage() {
       <div className="settings-sheet glass">
         <nav aria-label="Settings">
           <h2>Settings</h2>
-          {SECTIONS.map(({ group, items }) => (
+          {groups.map(({ group, items }) => (
             <section key={group}>
               <h3>{group}</h3>
               {items.map(({ id, name }) => {
                 const state = stateOf(id)
+                // The list stays short, and "Add a device" has the rest.
+                if (state?.level === 'none' && id !== current) return null
                 return (
                   <button
                     key={id}
@@ -240,7 +277,7 @@ export function SettingsPage() {
           </button>
         </header>
         <div className="settings-body" key={current}>
-          {!isDemo && <ProxyHint />}
+          {!isDemo && owner && <ProxyHint />}
           <Body />
         </div>
       </div>

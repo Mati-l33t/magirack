@@ -13,7 +13,7 @@ const SECTIONS: PageSection[] = [
   { id: '', name: 'Overview', body: Overview },
   { id: 'backups', name: 'Backups', body: Backups },
   { id: 'storage', name: 'Storage', body: HostStorage },
-  { id: 'logs', name: 'Logs', body: Logs },
+  { id: 'logs', name: 'Logs', body: Logs, ownerOnly: true },
   { id: 'system', name: 'System', body: System },
 ]
 

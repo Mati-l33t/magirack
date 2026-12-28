@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
 """Prints the state of this server for MagiRack, one line of JSON every two seconds.
 
-It only reads and takes no input. MagiRack starts it over SSH with a key that
-cannot do anything else.
+It only reads. MagiRack starts it over SSH with a key that cannot do anything
+else. The only input it knows is one line such as {"log": "web"}. Then it prints
+what this Docker container writes instead, until MagiRack hangs up.
 """
 
 import collections
@@ -13,6 +14,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 
@@ -27,11 +29,13 @@ LOG_PART = 500
 # Problems, by the numbers of syslog. They are sent at once, because a server
 # that is about to freeze may not get to its next report.
 URGENT = 4
+# Containers can write longer lines than the system.
+CONTAINER_LINE = 4000
 # As often as OpenMediaVault itself, so that disks which want to sleep can.
 DISK_HEALTH = 1800
 
 # Goes up when MagiRack needs something new from this program.
-PROGRAM = 5
+PROGRAM = 6
 DOCKER = "/var/run/docker.sock"
 # How often in a row Docker may fail to answer before its containers count as unknown.
 DOCKER_PATIENCE = 3
@@ -466,13 +470,18 @@ def image_name(entry):
         return entry["Image"]
 
 
+def container_name(entry):
+    # A container that is being removed can have no name.
+    return (entry.get("Names") or [entry["Id"][:12]])[0].lstrip("/")
+
+
 def docker_containers():
     if not os.path.exists(DOCKER):
         return []
     images = docker_images()
     return [{
         "id": entry["Id"],
-        "name": (entry.get("Names") or [entry["Id"][:12]])[0].lstrip("/"),
+        "name": container_name(entry),
         "image": image_name(entry),
         "build": images.get(entry.get("ImageID")),
         "project": (entry.get("Labels") or {}).get("com.docker.compose.project", ""),
@@ -499,6 +508,56 @@ def container_load(identifier):
                 "memory": max(0, used - int(cache.get("inactive_file", 0))),
             }
     return {}
+
+
+def log_pieces(answer, terminal):
+    """The parts of a log as Docker sends them, with a number for the output that they are from."""
+    if terminal:
+        while piece := answer.readline(1 << 16):
+            yield 0, piece
+        return
+    while len(head := answer.read(8)) == 8:
+        yield head[0], answer.read(int.from_bytes(head[4:], "big"))
+
+
+def log_lines(pieces):
+    """Yields the time and the text of each line. Docker cuts very long ones into pieces."""
+    begun = {}
+    for output, piece in pieces:
+        written, _, text = piece.decode("utf-8", "replace").partition(" ")
+        started, before = begun.pop(output, (written, ""))
+        line = (before + text)[:CONTAINER_LINE + 1]
+        if piece.endswith(b"\n"):
+            yield started, line.rstrip("\r\n")
+        else:
+            begun[output] = started, line
+
+
+def hang_up():
+    while os.read(0, 4096):
+        pass
+    os._exit(0)
+
+
+def send_container_log(name):
+    """Prints the latest lines of a container and every new one."""
+    # Without this, the program would stay until the container writes something.
+    threading.Thread(target=hang_up, daemon=True).start()
+    found = [entry["Id"] for entry in docker("/containers/json?all=1") if container_name(entry) == name]
+    if not found:
+        return
+    terminal = docker("/containers/%s/json" % found[0])["Config"]["Tty"]
+    connection = Docker("localhost")
+    connection.request("GET", "/containers/%s/logs?follow=1&stdout=1&stderr=1&timestamps=1&tail=%d" % (found[0], LOG_START))
+    wire = connection.sock
+    answer = connection.getresponse()
+    if answer.status != 200:
+        print(json.dumps({"error": json.loads(answer.read()).get("message", "")}), flush=True)
+        return
+    # It can take days until the next line.
+    wire.settimeout(None)
+    for written, text in log_lines(log_pieces(answer, terminal)):
+        print(json.dumps({"time": written, "text": text}), flush=True)
 
 
 def virtual_machines():
@@ -734,23 +793,32 @@ def report():
     }
 
 
-threading.Thread(target=refresh_forever, daemon=True).start()
-log = Log()
-log.start()
-time.sleep(1)
-try:
-    while True:
-        latest = report()
-        print(json.dumps({**latest, "log": log.take()}), flush=True)
-        due = time.monotonic() + INTERVAL
-        while (rest := due - time.monotonic()) > 0:
-            if log.urgent.wait(rest):
-                # Lines that belong together often come at the same moment.
-                time.sleep(0.2)
-                print(json.dumps({**latest, "log": log.take()}), flush=True)
-                # A flood of problems must not keep the server busy.
-                time.sleep(0.8)
-except BrokenPipeError:
-    # MagiRack has hung up.
-    log.stop()
-    os._exit(0)
+def send_reports():
+    threading.Thread(target=refresh_forever, daemon=True).start()
+    log = Log()
+    log.start()
+    time.sleep(1)
+    try:
+        while True:
+            latest = report()
+            print(json.dumps({**latest, "log": log.take()}), flush=True)
+            due = time.monotonic() + INTERVAL
+            while (rest := due - time.monotonic()) > 0:
+                if log.urgent.wait(rest):
+                    # Lines that belong together often come at the same moment.
+                    time.sleep(0.2)
+                    print(json.dumps({**latest, "log": log.take()}), flush=True)
+                    # A flood of problems must not keep the server busy.
+                    time.sleep(0.8)
+    except BrokenPipeError:
+        # MagiRack has hung up.
+        log.stop()
+        os._exit(0)
+
+
+# Somebody who tries it in a shell gets the reports.
+asked = "" if sys.stdin.isatty() else sys.stdin.readline(1000)
+if asked.strip():
+    send_container_log(json.loads(asked)["log"])
+else:
+    send_reports()

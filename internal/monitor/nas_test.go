@@ -117,8 +117,13 @@ func TestNASCapacity(t *testing.T) {
 	}
 }
 
+// single is a sample with one NAS.
+func single(nas *NAS) Sample {
+	return Sample{NAS: []NASServer{{NAS: *nas, kind: store.KindNAS}}}
+}
+
 func TestNASProblem(t *testing.T) {
-	watcher := newNASWatcher("NAS", SourceNAS, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	watcher := newNASWatcher(NASDevice{Kind: store.KindNAS}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if watcher.current() != nil {
 		t.Fatal("nothing is connected yet")
 	}
@@ -129,7 +134,7 @@ func TestNASProblem(t *testing.T) {
 		t.Error("one lost connection is not a problem yet")
 	}
 	watcher.fail(nas.ErrUnreachable)
-	items := attention(Sample{NAS: watcher.current()}, nil, DefaultRules, nil)
+	items := attention(single(watcher.current()), nil, DefaultRules, nil)
 	if watcher.current().Name != "nas" || len(items) != 1 || items[0].Title != "The NAS does not respond" {
 		t.Errorf("attention = %+v", items)
 	}
@@ -139,7 +144,7 @@ func TestNASProblem(t *testing.T) {
 	if watcher.current().Problem != nil {
 		t.Error("a new report has to clear the problem")
 	}
-	items = attention(Sample{NAS: watcher.current()}, nil, DefaultRules, nil)
+	items = attention(single(watcher.current()), nil, DefaultRules, nil)
 	if len(items) != 1 || items[0].Page != "/storage/logs" || items[0].Level != HealthWarning {
 		t.Errorf("attention after a crash = %+v", items)
 	}
@@ -172,7 +177,7 @@ func TestNASCustomize(t *testing.T) {
 	if changed.Machines[0].Title != "Office" || nas.Containers[0].Title != "" {
 		t.Error("the machine was not changed, or the original was")
 	}
-	if list := attention(Sample{NAS: changed}, nil, DefaultRules, nil); len(list) != 1 || !strings.HasSuffix(list[0].Title, ": Films") {
+	if list := attention(single(changed), nil, DefaultRules, nil); len(list) != 1 || !strings.HasSuffix(list[0].Title, ": Films") {
 		t.Errorf("alerts: %+v", list)
 	}
 	if !nas.has(media) || !nas.has(desktop) || nas.has(store.NASItem{Kind: "lxc", Name: "desktop"}) || (*NAS)(nil).has(media) {
@@ -197,7 +202,7 @@ func (f *fakeImages) Find(image images.Image) *images.Update {
 
 func TestAppUpdates(t *testing.T) {
 	checker := &fakeImages{}
-	watcher := newNASWatcher("NAS", SourceNAS, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	watcher := newNASWatcher(NASDevice{Kind: store.KindNAS}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	watcher.images = checker
 	build := func(version string) *nas.Build {
 		return &nas.Build{Digests: []string{"x"}, Architecture: "amd64", Created: 7, Labels: map[string]string{"org.opencontainers.image.version": version}}
@@ -215,7 +220,7 @@ func TestAppUpdates(t *testing.T) {
 	profiles := &Profiles{}
 	profiles.setNAS(store.NASItem{Kind: "container", Name: "app"}, store.Profile{Name: "My app"})
 	want := []AppUpdate{{Key: "nas/app", ID: "new", App: "My app", From: "1.2", To: "1.3", Page: "/storage/container/app"}}
-	if got := (Sample{NAS: nas.customize(0, profiles)}).AppUpdates(); !slices.Equal(got, want) {
+	if got := single(nas.customize(0, profiles)).AppUpdates(); !slices.Equal(got, want) {
 		t.Errorf("updates = %+v", got)
 	}
 }
@@ -229,19 +234,19 @@ func TestDockerServers(t *testing.T) {
 	profiles := &Profiles{}
 	profiles.setNAS(store.NASItem{Kind: "container", Name: "web"}, store.Profile{Name: "Of the NAS"})
 	profiles.setNAS(store.NASItem{Server: 7, Kind: "container", Name: "web"}, store.Profile{Name: "Shop"})
-	service := &Service{profiles: profiles, signs: store.Signs{Dockers: map[int]string{7: "Crane"}}, control: Control{Dockers: map[int]bool{7: true}}}
+	service := &Service{profiles: profiles, signs: store.Signs{NAS: map[int]string{7: "Crane"}}, control: Control{NAS: map[int]bool{7: true}}}
 	for _, id := range []int{7, 2} {
-		watcher := newNASWatcher("Docker server", dockerSource(id), nil, &fakeImages{}, log)
+		watcher := newNASWatcher(NASDevice{ID: id, Kind: store.KindDocker}, nil, &fakeImages{}, log)
 		state := convert("192.0.2.30", report, nil)
 		watcher.findUpdates(report, state)
 		watcher.latest = state
-		service.replaceDocker(id, &dockerWatcher{watcher, id})
+		service.replaceNAS(id, watcher)
 	}
-	service.dockers[0].fail(nas.ErrUnauthorized)
-	service.dockers[0].fail(nas.ErrUnauthorized)
+	service.nas[0].fail(nas.ErrUnauthorized)
+	service.nas[0].fail(nas.ErrUnauthorized)
 
-	sample := Sample{Dockers: service.customizeDockers()}
-	if len(sample.Dockers) != 2 || sample.Dockers[0].ID != 2 || sample.Dockers[0].Sign != "" || sample.Dockers[0].Control {
+	sample := Sample{NAS: service.customizeNAS(store.KindNAS), Dockers: service.customizeNAS(store.KindDocker)}
+	if len(sample.NAS) != 0 || len(sample.Dockers) != 2 || sample.Dockers[0].ID != 2 || sample.Dockers[0].Sign != "" || sample.Dockers[0].Control {
 		t.Fatalf("servers = %+v", sample.Dockers)
 	}
 	if server := sample.Dockers[1]; server.Sign != "Crane" || !server.Control || server.Containers[0].Title != "Shop" {
@@ -271,5 +276,40 @@ func TestDockerServers(t *testing.T) {
 	}
 	if service.HasItem(store.NASItem{Server: 3, Kind: "container", Name: "web"}) || !service.HasItem(store.NASItem{Server: 7, Kind: "container", Name: "web"}) {
 		t.Error("wrong answer to what is on the server")
+	}
+}
+
+func TestSeveralNAS(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	service := &Service{profiles: &Profiles{}, signs: store.Signs{NAS: map[int]string{3: "Attic"}}, control: Control{NAS: map[int]bool{0: true}}}
+	add := func(id int) {
+		watcher := newNASWatcher(NASDevice{ID: id, Kind: store.KindNAS}, nil, nil, log)
+		watcher.latest = convert("192.0.2.30", nas.Report{
+			Name: "box", Uptime: 60, Log: []nas.LogLine{}, FileSystems: []nas.FileSystem{{Name: "data", Used: 99, Size: 100}},
+		}, nil)
+		service.replaceNAS(id, watcher)
+	}
+	found := func() (list []string) {
+		sample := Sample{NAS: service.customizeNAS(store.KindNAS)}
+		for _, item := range attention(sample, nil, DefaultRules, nil) {
+			list = append(list, item.ID+" "+item.Host+" "+item.Page)
+		}
+		return list
+	}
+	// Findings about a single NAS are the same as when there could only be one.
+	add(0)
+	if got := found(); !slices.Equal(got, []string{"nas-files:data  /storage/disks"}) {
+		t.Errorf("one: %q", got)
+	}
+	add(3)
+	if got := found(); !slices.Equal(got, []string{"nas-files:data nas /storage/disks", "nas/3-files:data nas/3 /storage/3/disks"}) {
+		t.Errorf("two: %q", got)
+	}
+	servers := service.customizeNAS(store.KindNAS)
+	if servers[1].Sign != "Attic" || servers[1].Control || !servers[0].Control || servers[0].Sign != "" {
+		t.Errorf("servers = %+v", servers)
+	}
+	if got := answering(Sample{NAS: servers}); !got["nas"] || !got["nas/3"] {
+		t.Errorf("answering = %v", got)
 	}
 }

@@ -19,6 +19,7 @@ import './styles/alerts.css'
 import './styles/firewall.css'
 import './styles/logs.css'
 import './styles/ups.css'
+import './styles/websites.css'
 
 startFormHints()
 

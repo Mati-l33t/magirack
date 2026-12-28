@@ -15,6 +15,10 @@ const maxSignLength = 24
 
 var errSign = errors.New("names on the rack can have up to 24 characters")
 
+func fitsSign(name string) bool {
+	return utf8.RuneCountInString(name) <= maxSignLength && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
 // saveSigns changes the names shown on the rack. Servers that are not mentioned keep theirs.
 func (s *Server) saveSigns(w http.ResponseWriter, r *http.Request) {
 	var signs store.Signs
@@ -22,7 +26,7 @@ func (s *Server) saveSigns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var names []string
-	for _, name := range []*string{&signs.NAS, &signs.Firewall, &signs.Switch, &signs.UPS} {
+	for _, name := range []*string{&signs.Firewall, &signs.Switch, &signs.UPS} {
 		*name = strings.TrimSpace(*name)
 		names = append(names, *name)
 	}
@@ -34,16 +38,16 @@ func (s *Server) saveSigns(w http.ResponseWriter, r *http.Request) {
 		signs.Servers[id] = strings.TrimSpace(name)
 		names = append(names, signs.Servers[id])
 	}
-	for id, name := range signs.Dockers {
-		if s.Monitor.Docker(id) == nil {
-			s.reply(w, http.StatusNotFound, failure{monitor.ErrUnknownDocker.Error()})
+	for id, name := range signs.NAS {
+		if s.Monitor.NAS(id) == nil {
+			s.reply(w, http.StatusNotFound, failure{monitor.ErrUnknownNAS.Error()})
 			return
 		}
-		signs.Dockers[id] = strings.TrimSpace(name)
-		names = append(names, signs.Dockers[id])
+		signs.NAS[id] = strings.TrimSpace(name)
+		names = append(names, signs.NAS[id])
 	}
 	for _, name := range names {
-		if utf8.RuneCountInString(name) > maxSignLength || strings.ContainsFunc(name, unicode.IsControl) {
+		if !fitsSign(name) {
 			s.reply(w, http.StatusBadRequest, failure{errSign.Error()})
 			return
 		}

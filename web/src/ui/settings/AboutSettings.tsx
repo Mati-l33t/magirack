@@ -5,6 +5,7 @@ import { isInstalling, useRelease } from '../../state/release'
 import { Brand } from '../Brand'
 import { ago, bytes, date } from '../format'
 import { GlobeIcon } from '../icons'
+import { useIsOwner } from '../../state/session'
 import { useRequest } from '../../state/useRequest'
 import { Setting } from './Setting'
 
@@ -147,6 +148,7 @@ function History() {
 }
 
 export function AboutSettings() {
+  const owner = useIsOwner()
   return (
     <>
       <div className="card about">
@@ -162,7 +164,7 @@ export function AboutSettings() {
         </a>
       </div>
       <History />
-      {!isDemo && (
+      {!isDemo && owner && (
         <>
           <UpdateCard />
           <AutomaticCheck />

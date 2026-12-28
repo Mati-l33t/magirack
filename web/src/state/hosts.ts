@@ -2,7 +2,8 @@ import { createContext, useContext } from 'react'
 import { EMPTY_HOST } from '../data/empty'
 import type { DeviceId, HostStatus, ServerId, Telemetry } from '../data/types'
 import { useApp } from './app'
-import { dockerOf, isDocker, isServer, serverOf } from './route'
+import { findNas } from './nas'
+import { isBox, isServer, serverOf } from './route'
 import { useTelemetry } from './telemetry'
 
 export const findHost = ({ hosts }: Telemetry, id: string) => hosts.find((host) => host.id === id)
@@ -39,7 +40,7 @@ export function useOpenedHost() {
 export function problemOf({ current, problem }: { current: Telemetry; problem: HostStatus['problem'] }, id: DeviceId) {
   if (problem) return problem
   if (isServer(id)) return findHost(current, serverOf(id))?.problem ?? null
-  if (isDocker(id)) return current.dockers.find((docker) => docker.id === dockerOf(id))?.problem ?? null
+  if (isBox(id)) return findNas(current, id)?.problem ?? null
   return current[id]?.problem ?? null
 }
 

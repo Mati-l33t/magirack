@@ -1,9 +1,9 @@
 import { EMPTY_HOST } from '../../data/empty'
-import type { Attention, DeviceId, DockerId, Guest, NeighbourId, ServerId, SwitchPort, Telemetry } from '../../data/types'
+import type { Attention, BoxId, DeviceId, Guest, NasStatus, NeighbourId, ServerId, SwitchPort, Telemetry } from '../../data/types'
 import { useApp } from '../../state/app'
 import { findHost, problemOf, useServers } from '../../state/hosts'
-import { findDocker, systemOf, useDockers } from '../../state/nas'
-import { deviceOfPage, isDocker, isServer, serverOf } from '../../state/route'
+import { findNas, systemOf, useDockers, useNasServers } from '../../state/nas'
+import { deviceOfPage, isBox, isDocker, isServer, serverOf } from '../../state/route'
 import { signOf } from '../../state/signs'
 import { useTelemetry } from '../../state/telemetry'
 import { useAttention } from '../../state/useAttention'
@@ -72,8 +72,9 @@ function readServer(telemetry: Telemetry, id: ServerId): Reading {
   }
 }
 
-function readNas({ nas }: Telemetry): Reading {
-  if (!nas) return { summary: '', load: '', facts: [], traffic: null }
+const UNKNOWN: Reading = { summary: '', load: '', facts: [], traffic: null }
+
+function readNas(nas: NasStatus): Reading {
   const hottest = highest(nas.disks, ({ temperature }) => temperature)?.temperature ?? null
   const running = nas.containers.filter((container) => container.running).length
   const space = nas.capacity > 0 && `${bytes(nas.used)} of ${bytes(nas.capacity)} used`
@@ -92,13 +93,11 @@ function readNas({ nas }: Telemetry): Reading {
   }
 }
 
-function readDocker(telemetry: Telemetry, id: DockerId): Reading {
-  const docker = findDocker(telemetry, id)
-  if (!docker) return { summary: '', load: '', facts: [], traffic: null }
+function readDocker(docker: NasStatus, sign: string): Reading {
   const { name, cpu, memoryUsed, memoryTotal, used, capacity, containers, uptime } = docker
   const running = `${containers.filter((container) => container.running).length} of ${containers.length} running`
   return {
-    summary: list(signOf(telemetry, id) !== name && name, running),
+    summary: list(sign !== name && name, running),
     load: list(cpu !== null && `${percent(cpu)} processor`, memoryTotal > 0 && `${percent(memoryUsed / memoryTotal)} memory`),
     facts: [
       ['Containers', running],
@@ -112,8 +111,14 @@ function readDocker(telemetry: Telemetry, id: DockerId): Reading {
   }
 }
 
+function readBox(telemetry: Telemetry, id: BoxId): Reading {
+  const server = findNas(telemetry, id)
+  if (!server) return UNKNOWN
+  return isDocker(id) ? readDocker(server, signOf(telemetry, id)) : readNas(server)
+}
+
 function readFirewall({ firewall }: Telemetry): Reading {
-  if (!firewall) return { summary: '', load: '', facts: [], traffic: null }
+  if (!firewall) return UNKNOWN
   const { download, upload, blockedPerMinute, networks, states, uptime, name } = firewall
   const devices = networks.reduce((total, network) => total + (network.internet ? 0 : network.devices), 0)
   const blocked = blockedPerMinute === null ? null : count(Math.round(blockedPerMinute))
@@ -133,7 +138,7 @@ function readFirewall({ firewall }: Telemetry): Reading {
 }
 
 function readSwitch({ switch: network }: Telemetry): Reading {
-  if (!network) return { summary: '', load: '', facts: [], traffic: null }
+  if (!network) return UNKNOWN
   const { ports, powerUsed, uptime } = network
   const linked = `${ports.filter(({ speed }) => speed !== null).length} of ${ports.length} ports in use`
   return {
@@ -149,7 +154,7 @@ function readSwitch({ switch: network }: Telemetry): Reading {
 }
 
 function readUps({ ups }: Telemetry): Reading {
-  if (!ups) return { summary: '', load: '', facts: [], traffic: null }
+  if (!ups) return UNKNOWN
   const { status, charge, load, power, voltage, runtime, model } = ups
   return {
     summary: status || model,
@@ -167,7 +172,6 @@ function readUps({ ups }: Telemetry): Reading {
 }
 
 const READERS: Record<NeighbourId, (telemetry: Telemetry) => Reading> = {
-  nas: readNas,
   firewall: readFirewall,
   switch: readSwitch,
   ups: readUps,
@@ -180,13 +184,14 @@ export function useBoardDevices(): BoardDevice[] {
   const attention = useAttention()
   const servers = useServers()
   const dockers = useDockers()
+  const nasServers = useNasServers()
 
-  const neighbours = (['nas', 'firewall', 'switch', 'ups'] as const).filter((id) => integrations[id] && current[id])
-  const ids: DeviceId[] = [...(current.hosts.length > 0 ? servers : []), ...dockers, ...neighbours]
+  const neighbours = (['firewall', 'switch', 'ups'] as const).filter((id) => integrations[id] && current[id])
+  const ids: DeviceId[] = [...(current.hosts.length > 0 ? servers : []), ...dockers, ...nasServers, ...neighbours]
   return ids.map((id) => {
     const problems = attention.filter(({ page }) => deviceOfPage(page) === id)
     const silent = problemOf({ current, problem }, id) !== null
-    const known = isServer(id) || Boolean((isDocker(id) ? findDocker(current, id) : current[id])?.name)
+    const known = isServer(id) || Boolean((isBox(id) ? findNas(current, id) : current[id])?.name)
     const [level, state]: [BoardDevice['level'], string] = silent
       ? ['failed', 'No answer']
       : !known
@@ -194,7 +199,7 @@ export function useBoardDevices(): BoardDevice[] {
         : problems.length > 0
           ? [problems[0].level, problems.length === 1 ? '1 problem' : `${problems.length} problems`]
           : ['ok', 'Fine']
-    const reading = isServer(id) ? readServer(current, id) : isDocker(id) ? readDocker(current, id) : READERS[id](current)
+    const reading = isServer(id) ? readServer(current, id) : isBox(id) ? readBox(current, id) : READERS[id](current)
     return { id, name: signOf(current, id), level, state, silent, problems, ...reading }
   })
 }

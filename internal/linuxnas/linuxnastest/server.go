@@ -19,6 +19,8 @@ type Server struct {
 	Accepts func(user, key string) bool
 	// Answer gets the first line that was sent to the command.
 	Answer func(user, input string) string
+	// Stays tells whether a command goes on until its input ends. It can be nil.
+	Stays func(input string) bool
 }
 
 // Authorized writes the public half of a key as in the file "authorized_keys".
@@ -71,8 +73,12 @@ func (s Server) serve(wire net.Conn, config *ssh.ServerConfig) {
 			for request := range requests {
 				request.Reply(request.Type == "exec", nil)
 				if request.Type == "exec" {
-					input, _ := bufio.NewReader(channel).ReadString('\n')
+					reader := bufio.NewReader(channel)
+					input, _ := reader.ReadString('\n')
 					io.WriteString(channel, s.Answer(connection.User(), input))
+					if s.Stays != nil && s.Stays(input) {
+						io.Copy(io.Discard, reader)
+					}
 					channel.Close()
 				}
 			}

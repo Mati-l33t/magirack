@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Mesh, MeshBasicMaterial } from 'three'
 import { useApp } from '../state/app'
 import { useComputers } from '../state/computers'
+import { useNasServers } from '../state/nas'
 import { lightsProgress } from '../state/themeChange'
 import { Back } from './Back'
 import { ConsoleDrawer } from './ConsoleDrawer'
@@ -84,8 +85,9 @@ function EdgeLighting({ height: rackHeight }: { height: number }) {
 export function Rack() {
   const frame = usePart('rack')
   const { blank } = usePart('blank')
-  const { nas, firewall, switch: hasSwitch, ups } = useApp((state) => state.integrations)
+  const { firewall, switch: hasSwitch, ups } = useApp((state) => state.integrations)
   const servers = useComputers()
+  const nasServers = useNasServers()
   const { units, height, heights, blanks } = useRackPlan()
   const blankPositions = useMemo(() => blanks.map((unit): Position => [0, unit * UNIT, 0]), [blanks])
 
@@ -109,7 +111,9 @@ export function Rack() {
         <Server key={id} id={id} y={heights[id]} />
       ))}
       {firewall && <Firewall y={heights.firewall} />}
-      {nas && <Nas y={heights.nas} />}
+      {nasServers.map((id) => (
+        <Nas key={id} id={id} y={heights[id]} />
+      ))}
       {ups && <Ups y={heights.ups} />}
       <Back />
       <Cabling heights={heights} />

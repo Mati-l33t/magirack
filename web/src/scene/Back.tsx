@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { useApp } from '../state/app'
-import { useComputers } from '../state/computers'
+import { isComputer } from '../state/computers'
+import { isNas } from '../state/route'
 import { FLOOR_BOX, mainsRoute, powerCords, STRIP } from './cableRoutes'
 import layout from './layout.json'
 import { Lights } from './Lights'
@@ -21,10 +21,11 @@ const turned = ([x, y, z]: Position): Position => [-x, y, -z]
 /** Rails of the deep devices. */
 function Rails() {
   const { rail } = usePart('rack')
-  const { nas, ups } = useApp((state) => state.integrations)
-  const servers = useComputers()
-  const { heights } = useRackPlan()
-  const places = useMemo(() => [...servers, ...(nas ? (['nas'] as const) : []), ...(ups ? (['ups'] as const) : [])].map((id): Position => [0, heights[id], 0]), [servers, nas, ups, heights])
+  const { devices, heights } = useRackPlan()
+  const places = useMemo(
+    () => devices.filter((id) => isComputer(id) || isNas(id) || id === 'ups').map((id): Position => [0, heights[id], 0]),
+    [devices, heights],
+  )
   return <InstancedPart pieces={rail} positions={places} />
 }
 
@@ -35,20 +36,18 @@ function Power() {
   const { section, head, foot, floor_box: floorBox } = usePart('power')
   const { mains } = usePart('plug')
   const { materials } = useSkin()
-  const present = useApp((state) => state.integrations)
-  const servers = useComputers()
   const plan = useRackPlan()
   const { units, height } = plan
 
   const sections = useMemo(() => Array.from({ length: units }, (_, index): Position => [0, index * UNIT, 0]), [units])
   const light = useMemo((): Position[] => [[0.085, height - 0.1, 0.018]], [height])
   const { cords, plugs } = useMemo(() => {
-    const all = powerCords(plan, servers, present)
+    const all = powerCords(plan)
     return {
       cords: bundle(all.map(({ points }) => points), 0.028),
       plugs: all.flatMap(({ inlet, outlet }) => [turned(inlet), turned(outlet)]),
     }
-  }, [plan, servers, present])
+  }, [plan])
   const supply = useMemo(() => bundle([mainsRoute()], 0.036), [])
   useDisposal(cords)
   useDisposal(supply)

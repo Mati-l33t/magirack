@@ -4,14 +4,14 @@ import type { HostStatus, Telemetry } from './types'
 export const EMPTY: Telemetry = {
   time: 0,
   hosts: [],
-  nas: null,
+  nasServers: [],
   dockers: [],
   firewall: null,
   switch: null,
   ups: null,
-  control: { nas: false },
+  websites: [],
   limits: { processor: 85 },
-  signs: { nas: '', firewall: '', switch: '', ups: '' },
+  signs: { firewall: '', switch: '', ups: '' },
   attention: [],
 }
 

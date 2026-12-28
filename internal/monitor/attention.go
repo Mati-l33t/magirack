@@ -32,7 +32,13 @@ func attention(sample Sample, states []hostState, rules Rules, raised map[string
 	for _, state := range states {
 		look(state.ID, state.ID, state.page(), func(f *finder) { hostAttention(state, shared, f) })
 	}
-	look(SourceNAS, "", pageNAS, func(f *finder) { nasAttention(sample.NAS, nasWords, f) })
+	for _, server := range sample.NAS {
+		host := ""
+		if len(sample.NAS) > 1 {
+			host = server.Source()
+		}
+		look(server.Source(), host, server.page(), func(f *finder) { nasAttention(&server.NAS, nasWords, f) })
+	}
 	for _, server := range sample.Dockers {
 		look(server.Source(), server.Source(), server.page(), func(f *finder) { nasAttention(&server.NAS, dockerWords, f) })
 	}
@@ -40,6 +46,9 @@ func attention(sample Sample, states []hostState, rules Rules, raised map[string
 	look(SourceReports, "", "", func(f *finder) { detailsAttention(sample.Firewall, f) })
 	look(SourceSwitch, "", "", func(f *finder) { switchAttention(sample.Switch, f) })
 	look(SourceUPS, "", pageUPS, func(f *finder) { upsAttention(sample.UPS, sample.Firewall, f) })
+	for _, website := range sample.Websites {
+		look(website.source(), "", pageWebsites, func(f *finder) { websiteAttention(website, sample.Time, f) })
+	}
 
 	slices.SortStableFunc(items, func(a, b Attention) int { return b.Level.severity() - a.Level.severity() })
 	return items
@@ -160,10 +169,7 @@ func answering(sample Sample) map[string]bool {
 	for _, host := range sample.Hosts {
 		devices[host.ID] = host.Problem == nil
 	}
-	if nas := sample.NAS; nas != nil {
-		devices[SourceNAS] = nas.Problem == nil && nas.Uptime > 0
-	}
-	for _, server := range sample.Dockers {
+	for _, server := range slices.Concat(sample.NAS, sample.Dockers) {
 		devices[server.Source()] = server.Problem == nil && server.Uptime > 0
 	}
 	if firewall := sample.Firewall; firewall != nil {
@@ -181,6 +187,9 @@ func answering(sample Sample) map[string]bool {
 	}
 	if ups := sample.UPS; ups != nil {
 		devices[SourceUPS] = ups.Problem == nil && ups.Status != ""
+	}
+	for _, website := range sample.Websites {
+		devices[website.source()] = website.Problem == nil && website.Delay != nil
 	}
 	return devices
 }

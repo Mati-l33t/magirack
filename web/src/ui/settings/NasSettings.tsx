@@ -1,24 +1,15 @@
 import { useState } from 'react'
 import { source } from '../../data/source'
-import type { Permission } from '../../data/source'
-import type { NasInfo } from '../../data/types'
+import type { NasConnection } from '../../data/types'
 import { OPENMEDIAVAULT, TRUENAS } from '../../state/nas'
-import { useTelemetry } from '../../state/telemetry'
-import { useRequest } from '../../state/useRequest'
-import { Facts } from '../Facts'
 import { Segments } from '../Segments'
 import type { Choice } from '../Segments'
 import { Command } from './Command'
-import { CodeForm, ConnectionCard, Step } from './Connection'
-import { ControlSettings } from './ControlSettings'
-import { NasUpdate } from './NasUpdate'
-import { REMOVE_PROGRAM } from './removeProgram'
+import { CodeForm, Step } from './Connection'
+import { NasServers } from './NasServers'
+import type { GuideProps } from './NasServers'
 import { TrueNasGuide } from './TrueNasGuide'
 import { useConnect } from './useConnect'
-
-const REFRESH_SECONDS = 3
-const PERMISSION: Permission = { of: 'nas' }
-const TRUENAS_PERMISSION: Permission = { of: 'truenas' }
 
 type System = 'openmediavault' | 'linux' | 'truenas'
 
@@ -28,8 +19,8 @@ const SYSTEMS: Choice<System>[] = [
   { id: 'truenas', name: TRUENAS },
 ]
 
-function ProgramGuide({ system, commands, onConnected }: { system: System; commands: string; onConnected: () => void }) {
-  const { busy, error, connect } = useConnect(source.connectNas, onConnected)
+function ProgramGuide({ system, commands, server, onConnected }: GuideProps & { system: System }) {
+  const { busy, error, connect } = useConnect((code: string) => source.connectNas('nas', code, server?.id), onConnected)
   return (
     <ol className="steps">
       <Step title="Turn on SSH">
@@ -71,86 +62,26 @@ function ProgramGuide({ system, commands, onConnected }: { system: System; comma
   )
 }
 
-/** The system of a server that was connected before, or the most common one. */
-function usualSystem({ trueNAS, system }: NasInfo): System {
-  if (trueNAS) return 'truenas'
-  return system === '' || system === OPENMEDIAVAULT ? 'openmediavault' : 'linux'
+/** The system of the server, or the most common one. */
+function usualSystem(server: NasConnection | undefined): System {
+  if (server?.trueNAS) return 'truenas'
+  return !server?.system || server.system === OPENMEDIAVAULT ? 'openmediavault' : 'linux'
 }
 
-function Guide({ info, onConnected }: { info: NasInfo; onConnected: () => void }) {
-  const [system, setSystem] = useState(() => usualSystem(info))
+function Guide({ commands, server, onConnected }: GuideProps) {
+  const [system, setSystem] = useState(() => usualSystem(server))
   return (
     <>
       <Segments label="What runs on your NAS" options={SYSTEMS} value={system} onChange={setSystem} />
       {system === 'truenas' ? (
-        <TrueNasGuide onConnected={onConnected} />
+        <TrueNasGuide server={server?.id} onConnected={onConnected} />
       ) : (
-        <ProgramGuide key={system} system={system} commands={info.commands} onConnected={onConnected} />
+        <ProgramGuide key={system} system={system} commands={commands} server={server} onConnected={onConnected} />
       )}
     </>
   )
 }
 
-function Connected({ info, onChange }: { info: NasInfo; onChange: () => void }) {
-  const { trueNAS, system, name, version, addresses, user, fingerprint, problem } = info
-  const controllable = useTelemetry((state) => state.current.control.nas)
-  const outdated = useTelemetry(({ current: { nas } }) => Boolean(nas?.name) && !nas?.problem && Boolean(nas?.outdated))
-  return (
-    <>
-      <ConnectionCard
-        name={name}
-        problem={problem}
-        question={`Disconnect ${name || 'this server'}? To connect it again you need ${trueNAS ? 'a new key' : 'new commands'}.`}
-        onDisconnect={() => source.disconnectNas().then(onChange)}
-      >
-        <Facts
-          items={[
-            ['Address', addresses[0]],
-            [system || 'Version', version],
-            ['User', user],
-            ['Access', controllable ? 'Read, start and stop' : 'Read only'],
-          ]}
-        />
-        {fingerprint && (
-          <div className="fingerprint">
-            <span>Certificate</span>
-            <code>{fingerprint}</code>
-          </div>
-        )}
-      </ConnectionCard>
-      {outdated && <NasUpdate commands={info.commands} />}
-      <ControlSettings permission={trueNAS ? TRUENAS_PERMISSION : PERMISSION} />
-      <details className="more">
-        <summary>Remove MagiRack from the NAS</summary>
-        {trueNAS ? (
-          <p>
-            Disconnect first. Then delete the user <code>{user}</code> in TrueNAS under Credentials, Users. Its key goes with it. If you
-            turned on start and stop, also delete the user <code>magirack-control</code>.
-          </p>
-        ) : (
-          <>
-            <p>Disconnect first, then run these commands on the NAS as root.</p>
-            <Command>{REMOVE_PROGRAM}</Command>
-          </>
-        )}
-      </details>
-    </>
-  )
-}
+const LEAD = 'It takes about two minutes. MagiRack only reads and never needs your password.'
 
-export function NasSettings() {
-  const [version, setVersion] = useState(0)
-  const { data: info, error } = useRequest(`nas ${version}`, source.nas, REFRESH_SECONDS)
-  const reload = () => setVersion((count) => count + 1)
-  if (!info) return <p className="empty">{error ?? 'Loading'}</p>
-  return (
-    <>
-      {info.connected ? (
-        <Connected info={info} onChange={reload} />
-      ) : (
-        <p className="lead">It takes about two minutes. MagiRack only reads and never needs your password.</p>
-      )}
-      {(!info.connected || info.problem) && <Guide info={info} onConnected={reload} />}
-    </>
-  )
-}
+export const NasSettings = () => <NasServers kind="nas" lead={LEAD} guide={Guide} />

@@ -174,11 +174,11 @@ export function play() {
   }, PLAY_MS)
 }
 
-/** Popups, the overview, the alerts and the settings are about the present. */
+/** Popups, the overview, the alerts, the websites and the settings are about the present. */
 export function followReplay() {
   const leave = () => {
-    const { guestKey, nasItem, settings, board, alerts } = readRoute()
-    if (useReplay.getState().open && (guestKey || nasItem || settings || board || alerts)) closeTimeline()
+    const { guestKey, nasItem, settings, board, panel } = readRoute()
+    if (useReplay.getState().open && (guestKey || nasItem || settings || board || panel)) closeTimeline()
   }
   window.addEventListener('hashchange', leave)
   return () => {

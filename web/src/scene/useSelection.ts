@@ -7,7 +7,7 @@ export function useSelection() {
   const locked = useSession(isLocked)
   const selected = useApp((state) => state.selected)
   const inside = useApp(showsInside)
-  const alerts = useApp((state) => state.alerts)
+  const panel = useApp((state) => state.panel)
   const closeUp = useBoardPlace() === 'console'
-  return { locked, selected: locked ? null : selected, beside: !locked && (selected !== null || alerts), inside: inside && !locked, closeUp: closeUp && !locked }
+  return { locked, selected: locked ? null : selected, beside: !locked && (selected !== null || panel !== null), inside: inside && !locked, closeUp: closeUp && !locked }
 }

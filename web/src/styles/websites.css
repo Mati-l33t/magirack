@@ -1,0 +1,150 @@
+/* Watched pages: whether they work now, and how long they did */
+
+.websites, .watched-sites, .known-apps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.websites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 12px;
+}
+
+.website {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.website > a {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  text-decoration: none;
+}
+
+.website > a > span:nth-child(2) {
+  display: grid;
+}
+
+.website strong {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.website a :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.website small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.website > a > svg {
+  color: var(--muted);
+}
+
+.website > a:hover > svg {
+  color: var(--accent-text);
+}
+
+.website > p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 14.5px;
+}
+
+.website-certificate {
+  color: var(--muted);
+}
+
+.website-certificate[data-level='warning'] {
+  color: var(--warning);
+}
+
+.website-certificate[data-level='failed'] {
+  color: var(--critical);
+}
+
+.uptime {
+  display: grid;
+  gap: 8px;
+}
+
+.uptime > div {
+  display: grid;
+  height: 34px;
+  grid-template-columns: repeat(var(--bars), minmax(0, 1fr));
+}
+
+.uptime span {
+  display: grid;
+  padding: 0 1px;
+}
+
+/* The upper part of a bar is the time in which the page did not work. */
+.uptime i {
+  border-radius: 2px;
+  background: var(--bar-off);
+}
+
+.uptime i[data-known='true'] {
+  background: var(--good);
+}
+
+.uptime i[data-down='true'] {
+  --end: max(22%, var(--down) * 100%);
+  background: linear-gradient(var(--critical) var(--end), var(--good) var(--end));
+}
+
+/* The notes of the outer bars would reach over the edge of the page. */
+.uptime span:nth-child(-n + 12)::after {
+  right: auto;
+  left: 0;
+  transform: none;
+}
+
+.uptime span:nth-last-child(-n + 12)::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+/* Settings */
+
+.known-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.known-apps button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.known-apps .app-icon, .known-apps .app-icon > * {
+  width: 18px;
+  height: 18px;
+}
+
+.watched-sites, .watched-sites li {
+  display: grid;
+  gap: 8px;
+}
+
+.watched-sites p {
+  overflow-wrap: anywhere;
+}

@@ -10,20 +10,19 @@ type Sample struct {
 	Time float64 `json:"time"`
 	// Hosts are the Proxmox servers in the order of the rack.
 	Hosts []Host `json:"hosts"`
-	// NAS is nil when no NAS is connected.
-	NAS *NAS `json:"nas"`
-	// Dockers are the servers with containers next to the NAS, in the order of the rack.
-	Dockers []Docker `json:"dockers"`
+	// NAS and Dockers are in the order of the rack.
+	NAS     []NASServer `json:"nasServers"`
+	Dockers []NASServer `json:"dockers"`
 	// Firewall is nil when no pfSense is connected.
 	Firewall *Firewall `json:"firewall"`
 	// Switch is nil when no network switch is connected.
 	Switch *Switch `json:"switch"`
 	// UPS is nil when the firewall does not know one.
-	UPS       *UPS          `json:"ups"`
-	Signs     Signs         `json:"signs"`
-	Control   SampleControl `json:"control"`
-	Limits    Limits        `json:"limits"`
-	Attention []Attention   `json:"attention"`
+	UPS       *UPS        `json:"ups"`
+	Websites  []Website   `json:"websites"`
+	Signs     Signs       `json:"signs"`
+	Limits    Limits      `json:"limits"`
+	Attention []Attention `json:"attention"`
 
 	// Answering lists the connected devices by their source, and whether their
 	// values are fresh.
@@ -32,15 +31,9 @@ type Sample struct {
 
 // Signs are the names that the owner chose for the devices next to the servers.
 type Signs struct {
-	NAS      string `json:"nas"`
 	Firewall string `json:"firewall"`
 	Switch   string `json:"switch"`
 	UPS      string `json:"ups"`
-}
-
-// SampleControl tells what may be started and stopped next to the servers.
-type SampleControl struct {
-	NAS bool `json:"nas"`
 }
 
 // HostControl tells what the owner allows for the guests of a server.
@@ -180,7 +173,8 @@ func (g *Guest) customize(profile store.Profile) {
 // Attention is something the owner should look at.
 type Attention struct {
 	ID string `json:"id"`
-	// Host is the ID of the Proxmox server or the source of the Docker server that it is about, or empty.
+	// Host is the ID of the Proxmox server or the source of another server that it is about. It is
+	// empty when there is only one of its kind.
 	Host  string `json:"host"`
 	Level Health `json:"level"`
 	Title string `json:"title"`

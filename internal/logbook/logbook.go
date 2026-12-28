@@ -1,10 +1,11 @@
-// Package logbook keeps the system log of the NAS where a freeze of the NAS
-// cannot take it away, and notices when it went down without a shutdown.
+// Package logbook keeps the system log of every NAS where a freeze of the NAS
+// cannot take it away, and notices when one went down without a shutdown.
 package logbook
 
 import (
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,7 +15,8 @@ import (
 )
 
 const (
-	stateSetting = "nas-boot"
+	// stateSetting is followed by the number of the NAS.
+	stateSetting = "nas-boot/"
 
 	// keepLines and mostLines limit the log. Lines around a stop stay for keepStops.
 	keepLines = 14 * 24 * time.Hour
@@ -46,13 +48,18 @@ func isShutdown(line store.LogLine) bool {
 	return strings.HasPrefix(line.Source, "systemd") && shutdown.MatchString(line.Text)
 }
 
-// Book is the log of one NAS.
+// Book keeps the logs of all NAS. Each has a part of its own, by its number.
 type Book struct {
 	store *store.Store
 	log   *slog.Logger
 	now   func() time.Time
 
-	mu      sync.Mutex
+	mu    sync.Mutex
+	parts map[int]*part
+}
+
+type part struct {
+	server  int
 	state   state
 	saved   time.Time
 	cleaned time.Time
@@ -69,43 +76,58 @@ type state struct {
 	Crash int64 `json:"crash"`
 }
 
-func New(database *store.Store, log *slog.Logger) (*Book, error) {
-	book := &Book{store: database, log: log, now: time.Now}
-	_, err := database.Setting(stateSetting, &book.state)
-	return book, err
+func New(database *store.Store, log *slog.Logger) *Book {
+	return &Book{store: database, log: log, now: time.Now, parts: map[int]*part{}}
 }
 
-// Receive adds what a report of the NAS brings. It returns true for a day after
+func settingOf(server int) string {
+	return stateSetting + strconv.Itoa(server)
+}
+
+// part needs the lock to be held.
+func (b *Book) part(server int) *part {
+	if known := b.parts[server]; known != nil {
+		return known
+	}
+	added := &part{server: server}
+	_, err := b.store.Setting(settingOf(server), &added.state)
+	b.report("reading the last sign of life of a NAS", err)
+	b.parts[server] = added
+	return added
+}
+
+// Receive adds what a report of a NAS brings. It returns true for a day after
 // the NAS went down without a shutdown.
-func (b *Book) Receive(report nas.Report) bool {
+func (b *Book) Receive(server int, report nas.Report) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	part := b.part(server)
 	received := newest(report.Log)
 	lines := make([]store.LogLine, len(received))
 	for index, line := range received {
 		lines[index] = store.LogLine{Time: line.Time, Level: line.Level, Source: cut(line.Source, longestSource), Text: cut(line.Text, longestText)}
 	}
-	b.added += len(lines)
-	b.report("saving the log of the NAS", b.store.SaveLog(lines))
+	part.added += len(lines)
+	b.report("saving the log of a NAS", b.store.SaveLog(server, lines))
 
 	now := b.now()
-	if report.Boot != "" && report.Boot != b.state.Boot {
-		if b.state.Boot != "" {
-			b.report("saving a stop of the NAS", b.noteStop(now.Add(-time.Duration(report.Uptime*float64(time.Second)))))
+	if report.Boot != "" && report.Boot != part.state.Boot {
+		if part.state.Boot != "" {
+			b.report("saving a stop of a NAS", b.noteStop(part, now.Add(-time.Duration(report.Uptime*float64(time.Second)))))
 		}
-		b.state.Boot, b.saved = report.Boot, time.Time{}
+		part.state.Boot, part.saved = report.Boot, time.Time{}
 	}
-	b.state.Seen = now.Unix()
-	if now.Sub(b.saved) >= noteEvery {
-		b.saved = now
-		b.report("saving the last sign of life of the NAS", b.store.SaveSetting(stateSetting, b.state))
+	part.state.Seen = now.Unix()
+	if now.Sub(part.saved) >= noteEvery {
+		part.saved = now
+		b.report("saving the last sign of life of a NAS", b.store.SaveSetting(settingOf(server), part.state))
 	}
-	if now.Sub(b.cleaned) >= cleanEvery || b.added >= cleanAfter {
-		b.cleaned, b.added = now, 0
-		b.report("cleaning the log of the NAS", b.store.CleanLog(now.Add(-keepLines).UnixMicro(), now.Add(-keepStops).UnixMicro(), mostLines))
-		b.report("cleaning the stops of the NAS", b.store.DeleteStops(now.Add(-keepStops).Unix()))
+	if now.Sub(part.cleaned) >= cleanEvery || part.added >= cleanAfter {
+		part.cleaned, part.added = now, 0
+		b.report("cleaning the log of a NAS", b.store.CleanLog(server, now.Add(-keepLines).UnixMicro(), now.Add(-keepStops).UnixMicro(), mostLines))
+		b.report("cleaning the stops of a NAS", b.store.DeleteStops(server, now.Add(-keepStops).Unix()))
 	}
-	return now.Sub(time.Unix(b.state.Crash, 0)) < crashNews
+	return now.Sub(time.Unix(part.state.Crash, 0)) < crashNews
 }
 
 func (b *Book) report(action string, err error) {
@@ -114,20 +136,20 @@ func (b *Book) report(action string, err error) {
 	}
 }
 
-// noteStop finds out when the NAS went down before it started again.
-func (b *Book) noteStop(started time.Time) error {
-	last, err := b.store.LastLogTime(started.UnixMicro())
+// noteStop finds out when a NAS went down before it started again.
+func (b *Book) noteStop(part *part, started time.Time) error {
+	last, err := b.store.LastLogTime(part.server, started.UnixMicro())
 	if err != nil {
 		return err
 	}
 	stopped := time.UnixMicro(last)
-	if seen := time.Unix(b.state.Seen, 0); seen.After(stopped) && seen.Before(started.Add(sameBoot)) {
+	if seen := time.Unix(part.state.Seen, 0); seen.After(stopped) && seen.Before(started.Add(sameBoot)) {
 		stopped = seen
 	}
 	if stopped.After(started) {
 		stopped = started
 	}
-	lines, err := b.store.Log(store.LogQuery{
+	lines, err := b.store.Log(part.server, store.LogQuery{
 		From: stopped.Add(-shutdownTime).UnixMicro(), Before: started.UnixMicro(), Level: everything, Limit: stopLines,
 	})
 	if err != nil {
@@ -137,29 +159,29 @@ func (b *Book) noteStop(started time.Time) error {
 	for _, line := range lines {
 		stop.Clean = stop.Clean || isShutdown(line)
 	}
-	if err := b.store.KeepLog(stopped.Add(-beforeStop).UnixMicro(), started.Add(afterStart).UnixMicro(), stopLines); err != nil {
+	if err := b.store.KeepLog(part.server, stopped.Add(-beforeStop).UnixMicro(), started.Add(afterStart).UnixMicro(), stopLines); err != nil {
 		return err
 	}
 	if !stop.Clean {
-		b.state.Crash = stop.BackAt
+		part.state.Crash = stop.BackAt
 	}
-	return b.store.SaveStop(stop)
+	return b.store.SaveStop(part.server, stop)
 }
 
-// Lines returns a part of the log.
-func (b *Book) Lines(query store.LogQuery) ([]store.LogLine, error) {
-	return b.store.Log(query)
+// Lines returns some lines of the log of a NAS.
+func (b *Book) Lines(server int, query store.LogQuery) ([]store.LogLine, error) {
+	return b.store.Log(server, query)
 }
 
-// Stop is a time without the NAS, with what the log says about the reason.
+// Stop is a time without a NAS, with what the log says about the reason.
 type Stop struct {
 	store.Stop
 	Signs []Sign `json:"signs"`
 }
 
 // Stops returns the latest ones first.
-func (b *Book) Stops() ([]Stop, error) {
-	known, err := b.store.Stops(mostStops)
+func (b *Book) Stops(server int) ([]Stop, error) {
+	known, err := b.store.Stops(server, mostStops)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +191,7 @@ func (b *Book) Stops() ([]Stop, error) {
 		if stop.Clean {
 			continue
 		}
-		lines, err := b.store.Log(store.LogQuery{
+		lines, err := b.store.Log(server, store.LogQuery{
 			From: time.Unix(stop.StoppedAt, 0).Add(-beforeStop).UnixMicro(), Before: time.Unix(stop.BackAt, 0).UnixMicro(),
 			Level: everything, Limit: stopLines,
 		})
@@ -181,13 +203,13 @@ func (b *Book) Stops() ([]Stop, error) {
 	return stops, nil
 }
 
-// Forget starts over for another NAS.
-func (b *Book) Forget() error {
+// Forget deletes everything about a NAS that is not connected any more.
+func (b *Book) Forget(server int) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.state = state{}
-	if err := b.store.DeleteSetting(stateSetting); err != nil {
+	delete(b.parts, server)
+	if err := b.store.DeleteSetting(settingOf(server)); err != nil {
 		return err
 	}
-	return b.store.ForgetLog()
+	return b.store.ForgetLog(server)
 }

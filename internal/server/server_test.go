@@ -64,10 +64,7 @@ func newApp(t *testing.T, proxies ...netip.Addr) *app {
 	}
 	recorder := history.NewRecorder(database, log)
 	t.Cleanup(recorder.Close)
-	book, err := logbook.New(database, log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	book := logbook.New(database, log)
 	power, err := logbook.NewPower(database, log)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +137,7 @@ func TestDataNeedsSession(t *testing.T) {
 		"/api/guests/1.100/tasks", "/api/hosts/1.pve/tasks/UPID:a/log", "/api/hosts/1.pve/backups", "/api/hosts/1.pve/updates",
 		"/api/hosts/1.pve/system", "/api/hosts/1.pve/tasks", "/api/hosts/1.pve/journal",
 		"/api/alerts", "/api/alerts/settings", "/api/history?device=nas&range=day", "/api/history/moments?from=0&step=60&count=1", "/api/history/size",
-		"/api/nas/log", "/api/nas/stops",
+		"/api/nas", "/api/nas/0/log", "/api/nas/0/stops", "/api/nas/0/control", "/api/nas/0/apps/web/log",
 		"/api/firewall/reports", "/api/firewall/packets", "/api/firewall/packets/totals", "/api/firewall/log",
 		"/api/ups", "/api/ups/cuts", "/api/images", "/api/proxies",
 		"/api/proxmox", "/api/proxmox/1/control", "/api/proxmox/1/consoles", "/api/icons?search=a", "/api/icons/a",
@@ -458,55 +455,21 @@ func TestConnectByHandAsksAboutTheCertificate(t *testing.T) {
 	app.expect(204, app.send("POST", "/api/proxmox", form("secret", question.Fingerprint)))
 }
 
-func TestNASConnection(t *testing.T) {
-	app := newApp(t)
-	app.expect(http.StatusUnauthorized, app.send("GET", "/api/nas", ""))
-	app.setUp()
-
-	var first, second struct {
-		Connected bool
-		Commands  string
-	}
-	for _, info := range []any{&first, &second} {
-		response := app.send("GET", "/api/nas", "")
-		app.expect(http.StatusOK, response)
-		if strings.Contains(response.Body.String(), "PRIVATE KEY") {
-			t.Fatal("the private key left the server")
-		}
-		if err := json.Unmarshal(response.Body.Bytes(), info); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if first.Connected || first.Commands == "" || first.Commands != second.Commands {
-		t.Error("the commands have to stay the same until a server is connected")
-	}
-	app.expect(http.StatusBadRequest, app.send("PUT", "/api/nas", `{"code":"nonsense"}`))
-	for _, path := range []string{"/api/nas/log?level=3&limit=-5&search=%25", "/api/nas/log?before=nonsense", "/api/nas/stops"} {
-		response := app.send("GET", path, "")
-		app.expect(http.StatusOK, response)
-		if body := strings.TrimSpace(response.Body.String()); body != "[]" {
-			t.Errorf("%s = %s, want an empty list", path, body)
-		}
-	}
-	app.expect(http.StatusNotFound, app.send("PUT", "/api/nas/profile", `{"kind":"container","name":"media","profile":{"name":"Films"}}`))
-	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas", ""))
-}
-
 func TestTrueNASConnection(t *testing.T) {
 	server := truenastest.Start(truenastest.Answers())
 	defer server.Close()
 	app := newApp(t)
 	defer app.monitor.Close()
-	app.expect(http.StatusUnauthorized, app.send("PUT", "/api/nas/truenas", "{}"))
+	app.expect(http.StatusUnauthorized, app.send("POST", "/api/nas/truenas", "{}"))
 	app.setUp()
 
 	form := func(key, fingerprint string) string {
 		return fmt.Sprintf(`{"address":%q,"user":%q,"key":%q,"fingerprint":%q}`, server.URL, truenastest.User, key, fingerprint)
 	}
-	app.expect(http.StatusBadRequest, app.send("PUT", "/api/nas/truenas", `{"code":"nonsense"}`))
-	app.expect(http.StatusBadRequest, app.send("PUT", "/api/nas/truenas", `{"address":"http://192.0.2.20","user":"a","key":"b"}`))
-	app.expect(http.StatusBadGateway, app.send("PUT", "/api/nas/truenas", form("2-wrong", server.Fingerprint())))
-	response := app.send("PUT", "/api/nas/truenas", form(truenastest.Key, ""))
+	app.expect(http.StatusBadRequest, app.send("POST", "/api/nas/truenas", `{"code":"nonsense"}`))
+	app.expect(http.StatusBadRequest, app.send("POST", "/api/nas/truenas", `{"address":"http://192.0.2.20","user":"a","key":"b"}`))
+	app.expect(http.StatusBadGateway, app.send("POST", "/api/nas/truenas", form("2-wrong", server.Fingerprint())))
+	response := app.send("POST", "/api/nas/truenas", form(truenastest.Key, ""))
 	app.expect(http.StatusConflict, response)
 	if !strings.Contains(response.Body.String(), server.Fingerprint()) {
 		t.Errorf("question = %s, want the fingerprint of the certificate", response.Body)
@@ -517,27 +480,29 @@ func TestTrueNASConnection(t *testing.T) {
 
 	code := base64.StdEncoding.EncodeToString(fmt.Appendf(nil, `%s|sha256 Fingerprint=%s|{"username":%q,"key":%q}`,
 		server.URL, server.Fingerprint(), truenastest.User, truenastest.Key))
-	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/truenas", `{"code":"`+code+`"}`))
+	app.connects("/api/nas/truenas", `{"code":"`+code+`"}`, 0)
 	response = app.send("GET", "/api/nas", "")
 	var info struct {
-		Connected, TrueNAS bool
-		System, User       string
+		Servers []struct {
+			TrueNAS      bool
+			System, User string
+		}
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &info); err != nil {
 		t.Fatal(err)
 	}
-	if !info.Connected || !info.TrueNAS || info.System != "TrueNAS" || info.User != truenastest.User || strings.Contains(response.Body.String(), truenastest.Key) {
+	if len(info.Servers) != 1 || !info.Servers[0].TrueNAS || info.Servers[0].System != "TrueNAS" || info.Servers[0].User != truenastest.User || strings.Contains(response.Body.String(), truenastest.Key) {
 		t.Errorf("got %s, want the connection without its key", response.Body)
 	}
-	if client, err := SavedNAS(app.store); err != nil || client == nil || client.System() != "TrueNAS" {
-		t.Errorf("after a restart: %v, %v", client, err)
+	if devices, err := SavedNAS(app.store); err != nil || len(devices) != 1 || devices[0].Client.System() != "TrueNAS" {
+		t.Errorf("after a restart: %v, %v", devices, err)
 	}
 	control := `{"code":"` + base64.StdEncoding.EncodeToString(fmt.Appendf(nil, `{"username":%q,"key":%q}`, truenastest.ControlUser, truenastest.ControlKey)) + `"}`
-	app.expect(http.StatusConflict, app.send("PUT", "/api/nas/control", control))
+	app.expect(http.StatusConflict, app.send("PUT", "/api/nas/0/control", control))
 
-	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas", ""))
-	if client, err := SavedNAS(app.store); err != nil || client != nil {
-		t.Errorf("after disconnecting: %v, %v", client, err)
+	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas/0", ""))
+	if devices, err := SavedNAS(app.store); err != nil || len(devices) != 0 {
+		t.Errorf("after disconnecting: %v, %v", devices, err)
 	}
 }
 
@@ -551,50 +516,109 @@ func TestTrueNASControl(t *testing.T) {
 		return `{"code":"` + base64.StdEncoding.EncodeToString(fmt.Appendf(nil, `%s{"username":%q,"key":%q}`, prefix, user, key)) + `"}`
 	}
 	reading := code(server.URL+"|sha256 Fingerprint="+server.Fingerprint()+"|", truenastest.User, truenastest.Key)
-	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/truenas", reading))
+	app.connects("/api/nas/truenas", reading, 0)
 	app.enableTwoFactor()
 	const stop = `{"kind":"container","name":"jellyfin","action":"shutdown"}`
-	app.expect(http.StatusConflict, app.send("POST", "/api/nas/power", stop))
+	app.expect(http.StatusConflict, app.send("POST", "/api/nas/0/power", stop))
 
-	app.expect(http.StatusBadRequest, app.send("PUT", "/api/nas/control", `{"code":""}`))
-	app.expect(http.StatusBadGateway, app.send("PUT", "/api/nas/control", code("", truenastest.ControlUser, "3-wrong")))
+	app.expect(http.StatusBadRequest, app.send("PUT", "/api/nas/0/control", `{"code":""}`))
+	app.expect(http.StatusBadGateway, app.send("PUT", "/api/nas/0/control", code("", truenastest.ControlUser, "3-wrong")))
 	server.Set("auth.me", `{"privilege":{"roles":{"$set":["READONLY_ADMIN"]}}}`)
-	app.expect(http.StatusBadGateway, app.send("PUT", "/api/nas/control", code("", truenastest.User, truenastest.Key)))
+	app.expect(http.StatusBadGateway, app.send("PUT", "/api/nas/0/control", code("", truenastest.User, truenastest.Key)))
 	server.Set("auth.me", truenastest.Answers()["auth.me"])
-	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/control", code("", truenastest.ControlUser, truenastest.ControlKey)))
-	if body := app.send("GET", "/api/nas/control", "").Body.String(); !strings.Contains(body, `"enabled":true`) || strings.Contains(body, truenastest.ControlKey) {
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/0/control", code("", truenastest.ControlUser, truenastest.ControlKey)))
+	if body := app.send("GET", "/api/nas/0/control", "").Body.String(); !strings.Contains(body, `"enabled":true`) || strings.Contains(body, truenastest.ControlKey) {
 		t.Errorf("control = %s, want it on and without the key", body)
 	}
-	app.waitForNAS()
-	app.expect(http.StatusNoContent, app.send("POST", "/api/nas/power", stop))
+	app.waitForNAS(0)
+	app.expect(http.StatusNoContent, app.send("POST", "/api/nas/0/power", stop))
 	if got := server.Params("app.stop"); got != `["jellyfin"]` {
 		t.Errorf("stopped %s", got)
 	}
 
-	response := app.send("GET", "/api/nas/apps/jellyfin/log?level=3", "")
+	response := app.send("GET", "/api/nas/0/apps/jellyfin/log?level=3", "")
 	app.expect(http.StatusOK, response)
 	if body := response.Body.String(); !strings.Contains(body, "no database") || strings.Contains(body, "Starting up") {
 		t.Errorf("errors in the log = %s", body)
 	}
 
-	// The same server with a new key keeps the right to control, and another one does not get it.
-	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/truenas", reading))
-	if body := app.send("GET", "/api/nas/control", "").Body.String(); !strings.Contains(body, `"enabled":true`) {
+	// The same server with a new key keeps the right to control.
+	app.connects("/api/nas/truenas", reading, 0)
+	if body := app.send("GET", "/api/nas/0/control", "").Body.String(); !strings.Contains(body, `"enabled":true`) {
 		t.Errorf("control after a new key = %s", body)
 	}
-	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas", ""))
-	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/truenas", reading))
-	if body := app.send("GET", "/api/nas/control", "").Body.String(); !strings.Contains(body, `"enabled":false`) {
+	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas/0", ""))
+	app.connects("/api/nas/truenas", reading, 0)
+	if body := app.send("GET", "/api/nas/0/control", "").Body.String(); !strings.Contains(body, `"enabled":false`) {
 		t.Errorf("control after disconnecting = %s", body)
 	}
-	app.expect(http.StatusConflict, app.send("POST", "/api/nas/power", stop))
+	app.expect(http.StatusConflict, app.send("POST", "/api/nas/0/power", stop))
+}
+
+func TestMovedTrueNAS(t *testing.T) {
+	first, second := truenastest.Start(truenastest.Answers()), truenastest.Start(truenastest.Answers())
+	defer first.Close()
+	defer second.Close()
+	app := newApp(t)
+	defer app.monitor.Close()
+	app.setUp()
+	app.enableTwoFactor()
+	form := func(url, fingerprint, place string) string {
+		return fmt.Sprintf(`{"address":%q,"user":%q,"key":%q,"fingerprint":%q%s}`, url, truenastest.User, truenastest.Key, fingerprint, place)
+	}
+	control := `{"code":"` + base64.StdEncoding.EncodeToString(fmt.Appendf(nil, `{"username":%q,"key":%q}`, truenastest.ControlUser, truenastest.ControlKey)) + `"}`
+	controlled := func(want bool) {
+		t.Helper()
+		if body := app.send("GET", "/api/nas/0/control", "").Body.String(); strings.Contains(body, `"enabled":true`) != want {
+			t.Errorf("control = %s, want %v", body, want)
+		}
+	}
+	app.expect(http.StatusNotFound, app.send("POST", "/api/nas/truenas", form(first.URL, first.Fingerprint(), `,"server":0`)))
+	app.connects("/api/nas/truenas", form(first.URL, first.Fingerprint(), ""), 0)
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/0/control", control))
+	app.connects("/api/nas/truenas", form(first.URL, first.Fingerprint(), `,"server":0`), 0)
+	controlled(true)
+
+	// The test servers share their certificate, so this is the same server at another address.
+	app.connects("/api/nas/truenas", form(second.URL, second.Fingerprint(), `,"server":0`), 0)
+	controlled(true)
+	if servers, err := app.store.NASServers(); err != nil || len(servers) != 1 || servers[0].Connection.TrueNAS.URL != second.URL {
+		t.Errorf("servers = %+v, %v", servers, err)
+	}
+	app.connects("/api/nas/truenas", form(first.URL, first.Fingerprint(), ""), 1)
+	app.expect(http.StatusConflict, app.send("POST", "/api/nas/truenas", form(first.URL, first.Fingerprint(), `,"server":0`)))
+
+	// Behind another certificate can be another server, which must not get the key for control.
+	app.expect(http.StatusNoContent, app.send("DELETE", "/api/nas/1", ""))
+	for name, next := range map[string]struct{ url, place string }{
+		"another address":  {first.URL, `,"server":0`},
+		"the same address": {second.URL, `,"server":0`},
+		"added once more":  {second.URL, ""},
+	} {
+		app.connects("/api/nas/truenas", form(second.URL, second.Fingerprint(), `,"server":0`), 0)
+		app.expect(http.StatusNoContent, app.send("PUT", "/api/nas/0/control", control))
+		servers, err := app.store.NASServers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := servers[0].Connection
+		before.TrueNAS.Fingerprint = strings.TrimSuffix(strings.Repeat("AB:", 32), ":")
+		if err := app.store.MoveNAS(0, before); err != nil {
+			t.Fatal(err)
+		}
+		app.connects("/api/nas/truenas", form(next.url, first.Fingerprint(), next.place), 0)
+		if servers, err := app.store.NASServers(); err != nil || servers[0].Control.TrueNAS != nil {
+			t.Errorf("%s: the key for control is still there", name)
+		}
+		controlled(false)
+	}
 }
 
 // waitForNAS returns after the first report.
-func (a *app) waitForNAS() {
+func (a *app) waitForNAS(id int) {
 	a.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if nas := a.monitor.NAS(); nas != nil && nas.Name != "" {
+		if nas := a.monitor.NAS(id); nas != nil && nas.Name != "" {
 			return
 		}
 	}

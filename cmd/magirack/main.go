@@ -119,10 +119,7 @@ func serve(settings config.Config) error {
 	if err != nil {
 		return err
 	}
-	book, err := logbook.New(database, log)
-	if err != nil {
-		return err
-	}
+	book := logbook.New(database, log)
 	devices.NASLog = book
 	apps, err := images.NewChecker(registry.NewClient(), database, log)
 	if err != nil {
@@ -297,9 +294,6 @@ func savedDevices(database *store.Store) (devices monitor.Devices, err error) {
 	if devices.NAS, err = server.SavedNAS(database); err != nil {
 		return devices, err
 	}
-	if devices.Dockers, err = server.SavedDockers(database); err != nil {
-		return devices, err
-	}
 	if devices.NASProfiles, err = database.NASProfiles(); err != nil {
 		return devices, err
 	}
@@ -312,7 +306,10 @@ func savedDevices(database *store.Store) (devices monitor.Devices, err error) {
 	if devices.Switch, err = savedSNMP(database, server.SwitchSetting); err != nil {
 		return devices, err
 	}
-	devices.UPS, err = savedUPS(database)
+	if devices.UPS, err = savedUPS(database); err != nil {
+		return devices, err
+	}
+	devices.Websites, err = server.SavedWebsites(database)
 	return devices, err
 }
 

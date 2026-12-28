@@ -1,40 +1,14 @@
 package truenas
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/nas"
-)
-
-const (
-	// firstLines are asked for when somebody opens the log of an app.
-	firstLines = 1000
-	mostLines  = 3000
-	longestLog = 4000
-	// The first lines are complete when nothing more came for a moment.
-	logPause    = 250 * time.Millisecond
-	logPatience = 4 * time.Second
-	// logUnused is how long TrueNAS goes on sending lines that nobody asks for.
-	logUnused = 30 * time.Second
-
-	levelError   = 3
-	levelWarning = 4
-	levelNotice  = 5
-	levelInfo    = 6
-)
-
-var (
-	colors       = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
-	errorWords   = regexp.MustCompile(`(?i:\blevel"?[=:] ?"?(error|fatal|panic|critical)|\[(error|fatal|crit|critical|emerg|alert)\])|\b(ERROR|FATAL|CRITICAL|PANIC)\b`)
-	warningWords = regexp.MustCompile(`(?i:\blevel"?[=:] ?"?warn|\[warn(ing)?\])|\bWARN(ING)?\b`)
 )
 
 // workload is one container of an app.
@@ -54,10 +28,8 @@ type appLogs struct {
 }
 
 type appLog struct {
-	used time.Time
-	// arrived is when the last line came.
-	arrived    time.Time
-	lines      []nas.LogLine
+	nas.Tail
+	used       time.Time
 	containers map[string]*containerLog
 }
 
@@ -101,19 +73,14 @@ func (l *appLogs) read(ctx context.Context, name string, workloads []workload) (
 		}
 	}
 	if len(missing) > 0 {
-		l.settle(ctx, log)
+		log.Settle(ctx, l.api.ended)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	lines := slices.Clone(log.lines)
-	// Several containers send their first lines one after the other.
-	slices.SortStableFunc(lines, func(a, b nas.LogLine) int { return cmp.Compare(a.Time, b.Time) })
-	return lines, nil
+	return log.Lines(), nil
 }
 
 // follow subscribes to the log of one container.
 func (l *appLogs) follow(ctx context.Context, name string, log *appLog, entry workload) error {
-	options, err := json.Marshal(map[string]any{"app_name": name, "container_id": entry.ID, "tail_lines": firstLines})
+	options, err := json.Marshal(map[string]any{"app_name": name, "container_id": entry.ID, "tail_lines": nas.TailStart})
 	if err != nil {
 		return err
 	}
@@ -132,10 +99,8 @@ func (l *appLogs) follow(ctx context.Context, name string, log *appLog, entry wo
 			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			container.last, log.arrived = line.Time, time.Now()
-			if log.lines = append(log.lines, line); len(log.lines) > mostLines+firstLines {
-				log.lines = slices.Clone(log.lines[firstLines:])
-			}
+			container.last = line.Time
+			log.Add(line)
 		},
 		ended: func() {
 			l.mu.Lock()
@@ -155,36 +120,16 @@ func (l *appLogs) follow(ctx context.Context, name string, log *appLog, entry wo
 	return gone(err)
 }
 
-// settle waits for the first lines.
-func (l *appLogs) settle(ctx context.Context, log *appLog) {
-	started := time.Now()
-	for time.Since(started) < logPatience {
-		select {
-		case <-ctx.Done():
-			return
-		case <-l.api.ended:
-			return
-		case <-time.After(logPause):
-		}
-		l.mu.Lock()
-		quiet := time.Since(log.arrived) >= logPause && (len(log.lines) > 0 || time.Since(started) > 4*logPause)
-		l.mu.Unlock()
-		if quiet {
-			return
-		}
-	}
-}
-
 // tidy ends what nobody looks at any more, until the context ends.
 func (l *appLogs) tidy(ctx context.Context) {
-	tick := time.NewTicker(logUnused / 3)
+	tick := time.NewTicker(nas.TailUnused / 3)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			l.closeUnused(ctx, time.Now().Add(-logUnused))
+			l.closeUnused(ctx, time.Now().Add(-nas.TailUnused))
 		}
 	}
 }
@@ -223,21 +168,5 @@ func readLine(fields json.RawMessage, source string) (nas.LogLine, bool) {
 	if err != nil {
 		written = time.Now()
 	}
-	text := strings.TrimRight(colors.ReplaceAllString(strings.ToValidUTF8(entry.Text, ""), ""), " \r\n\t")
-	if len(text) > longestLog {
-		text = strings.ToValidUTF8(text[:longestLog], "") + "…"
-	}
-	return nas.LogLine{Time: written.UnixMicro(), Level: levelOf(text), Source: source, Text: text}, strings.TrimSpace(text) != ""
-}
-
-// levelOf guesses how serious a line is, because Docker does not know it.
-func levelOf(text string) int {
-	switch {
-	case errorWords.MatchString(text):
-		return levelError
-	case warningWords.MatchString(text):
-		return levelWarning
-	default:
-		return levelInfo
-	}
+	return nas.AppLine(written, source, entry.Text)
 }

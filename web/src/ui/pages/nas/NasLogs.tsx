@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { source } from '../../../data/source'
-import type { NasStop } from '../../../data/types'
+import type { NasStatus, NasStop } from '../../../data/types'
 import { openMoment, reachesBack } from '../../../state/replay'
-import { TRUENAS, useNasSystem } from '../../../state/nas'
+import { findNas, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
+import { numberOf } from '../../../state/route'
 import { useTelemetry } from '../../../state/telemetry'
 import { useNow } from '../../../state/useNow'
 import { useRequest } from '../../../state/useRequest'
@@ -17,8 +18,12 @@ const FRESH = 2 * 86_400
 
 /** How busy the NAS was in the last recorded minutes before it went down. */
 function LastValues({ time }: { time: number }) {
+  const id = useNasId()
   const { data } = useRequest(`nas before ${time}`, () => source.moments(Math.floor(time / 60 - 3) * 60, 60, 4))
-  const nas = data?.findLast((sample) => sample?.nas && !sample.nas.problem && sample.time <= time + 60)?.nas
+  const nas = data
+    ?.filter((sample) => sample !== null && sample.time <= time + 60)
+    .map((sample) => sample && findNas(sample, id))
+    .findLast((state): state is NasStatus => Boolean(state && !state.problem))
   if (!nas) return null
   const values = [
     ['Processor', nas.cpu === null ? null : percent(nas.cpu)],
@@ -106,17 +111,20 @@ function Gap({ stops, from, to }: { stops: NasStop[]; from: number; to: number }
 }
 
 function Outdated() {
+  const id = numberOf(useNasId())
   const { data } = useRequest('nas', source.nas)
-  if (data?.trueNAS) return <p className="empty">The user of MagiRack may not read the audit log of TrueNAS. It needs the role Readonly Admin.</p>
-  return data && <NasUpdate commands={data.commands} />
+  if (data?.servers.find((server) => server.id === id)?.trueNAS) return <p className="empty">The user of MagiRack may not read the audit log of TrueNAS. It needs the role Readonly Admin.</p>
+  return data && <NasUpdate commands={data.commands} device="NAS" />
 }
 
 export function NasLogs() {
   const system = useNasSystem()
   const [until, setUntil] = useState<number | null>(null)
   const past = useTelemetry((state) => state.past)
-  const outdated = useTelemetry(({ past, current: { nas } }) => !past && Boolean(nas?.name) && !nas?.problem && !nas?.logs)
-  const { data } = useRequest('nas stops', source.nasStops, STOPS_REFRESH_SECONDS)
+  const id = useNasId()
+  const { name, problem, logs } = useNas()
+  const outdated = !past && name !== '' && !problem && !logs
+  const { data } = useRequest(`${id} stops`, () => source.nasStops(id), STOPS_REFRESH_SECONDS)
   const log = useRef<HTMLDivElement>(null)
 
   const stops = data ?? []
@@ -129,7 +137,7 @@ export function NasLogs() {
   }
 
   // Lines from before may still be there, for example after the program was replaced by an old one.
-  const { data: known } = useRequest('nas log any', () => source.nasLog({ level: 7, search: '', limit: 1 }))
+  const { data: known } = useRequest(`${id} log any`, () => source.nasLog(id, { level: 7, search: '', limit: 1 }))
   if (outdated && known?.length === 0) return <Outdated />
   return (
     <>
@@ -142,9 +150,9 @@ export function NasLogs() {
       )}
       <div ref={log} className="log-place">
         <LogView
-          id="nas"
+          id={id}
           label={system === TRUENAS ? 'Activity of TrueNAS' : 'System log'}
-          load={source.nasLog}
+          load={(query) => source.nasLog(id, query)}
           until={until}
           between={(from, to) => <Gap stops={stops} from={from} to={to} />}
         >

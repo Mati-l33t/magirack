@@ -28,22 +28,23 @@ The lamps, displays and cables of the rack show what your real devices are doing
 
 **Your devices**
 - **Proxmox VE:** servers and clusters, VMs and LXCs, storage, backups, tasks, updates, logs and temperatures.
-- **OpenMediaVault, Debian or Ubuntu as a NAS:** disks and their health, RAID, ZFS, file systems, Docker containers with their versions and updates, virtual machines, services and logs.
+- **OpenMediaVault, Debian or Ubuntu as a NAS**, one or several: disks and their health, RAID, ZFS, file systems, Docker containers with their versions, updates and logs, virtual machines, services and the system log.
 - **TrueNAS (beta):** pools, disks, apps with their updates and logs, containers, virtual machines, services, and who changed what.
-- **Docker servers:** as many as you have, each with its own place in the rack. Containers with their load, health, versions and updates, also those that you manage with Portainer, Dockge or Compose. Needs Debian or Ubuntu.
+- **Docker servers:** as many as you have, each with its own place in the rack. Containers with their load, health, logs, versions and updates, also those that you manage with Portainer, Dockge or Compose. Needs Debian or Ubuntu.
 - **pfSense:** traffic, gateways, connections, VPN, dynamic DNS, devices in the network and the firewall log.
 - **Network switch:** every port with its speed and traffic, for switches with SNMP.
 - **UPS:** charge, runtime, load and power cuts, for every UPS that works with NUT.
+- **Websites:** whether your pages answer, how long they did, and when their certificates run out.
 
 <p align="center">
   <img src="docs/images/devices.webp" width="100%" alt="Pages of a Proxmox server, a NAS and a firewall, and the rack in the light theme" />
 </p>
 
 **Every day**
-- **Alerts** on your phone or in your chat: ntfy, Telegram, Discord, Gotify or a webhook.
+- **Alerts** on your phone or in your chat: ntfy, email, Telegram, Discord, Gotify or a webhook.
 - **History** of up to two years, small enough for an LXC with a few gigabytes. Go back in time and see the rack as it was.
 - **Start, stop, restart and console** for VMs, LXCs, Docker containers and TrueNAS apps. This is off until you turn it on.
-- **Overview page** for a display on the wall.
+- **Overview page** for a display on the wall, and a view-only login for it or for your family.
 - **Dark and light**, for PC, tablet and phone. It can be installed as an app, and devices without 3D get a fast view.
 
 <p align="center">
@@ -129,7 +130,7 @@ docker compose pull && docker compose up -d
 - MagiRack only reads until you turn on control or the console. Both need two-factor login and use keys of their own.
 - Your password is stored as an Argon2id hash. Saved API tokens and SSH keys never go back to the browser.
 - The service runs as its own user without special rights.
-- There is no telemetry. MagiRack connects to your devices, to GitHub to look for new versions, to the registries of your Docker images, to jsDelivr for the icons of your apps, and to the message service you choose. The searches for new versions can be turned off.
+- There is no telemetry. MagiRack connects to your devices, to GitHub to look for new versions, to the registries of your Docker images, to jsDelivr for the icons of your apps, and to the message service or mail server you choose. The searches for new versions can be turned off.
 
 A VPN is the safest way to reach MagiRack from outside. You can also open it to the internet at your own risk: put it behind a reverse proxy with HTTPS, turn on two-factor login and install updates soon. Please report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 

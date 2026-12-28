@@ -3,8 +3,9 @@ import { source } from '../../../data/source'
 import type { Container, Machine, NasItem, Telemetry } from '../../../data/types'
 import { useApp } from '../../../state/app'
 import { findNasItem, nasItemKey, powerNasItem, useControl } from '../../../state/control'
-import { mayControl, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
-import { closePopup } from '../../../state/route'
+import { kindOf, TRUENAS, useNas, useNasId, useNasSystem } from '../../../state/nas'
+import { closePopup, isNas } from '../../../state/route'
+import { useIsOwner } from '../../../state/session'
 import { useTelemetry } from '../../../state/telemetry'
 import { AppIcon, AppLinks } from '../../AppIcon'
 import { Facts } from '../../Facts'
@@ -47,20 +48,20 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
   const system = useNasSystem()
   const pending = useControl((state) => state.pending[target])
   const id = useNasId()
-  const controllable = useTelemetry(({ current }) => mayControl(current, id))
   const past = useTelemetry((state) => state.past)
   const { name, title, running } = entry
   const [editing, setEditing] = useState(false)
   const [tab, setTab] = useState<Tab>('overview')
-  const { appLogs } = useNas()
-  const hasLogs = !past && item.kind === 'container' && Boolean(appLogs)
+  const { appLogs, control } = useNas()
+  const owner = useIsOwner()
+  const hasLogs = owner && !past && item.kind === 'container' && Boolean(appLogs)
   const cpu = (telemetry: Telemetry) => findNasItem(telemetry, item)?.cpu ?? null
   const memory = (telemetry: Telemetry) => {
     const found = findNasItem(telemetry, item)
     if (!found) return null
     return isContainer(found) ? found.memory : found.memoryUsed
   }
-  const place = !isContainer(entry) ? (id === 'nas' ? 'on the NAS' : 'on the Docker server') : system === TRUENAS ? 'in TrueNAS' : 'in Docker'
+  const place = !isContainer(entry) ? `on the ${kindOf(id)}` : system === TRUENAS ? 'in TrueNAS' : 'in Docker'
   const kind = isContainer(entry) ? (system === TRUENAS ? 'App' : 'Docker container') : entry.kind === 'vm' ? 'Virtual machine' : 'LXC'
 
   const overview = (
@@ -93,7 +94,7 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
             </span>
           </p>
         </div>
-        {!editing && !past && (
+        {owner && !editing && !past && (
           <button type="button" className="button edit-button" onClick={() => setEditing(true)}>
             <EditIcon />
             Edit
@@ -109,7 +110,7 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
         <NasItemEditor item={item} entry={entry} onDone={() => setEditing(false)} />
       ) : (
         <>
-          {controllable ? (
+          {!owner ? null : control ? (
             <PowerControls
               target={target}
               name={nameOf(entry)}
@@ -118,14 +119,14 @@ function ItemWindow({ item, entry }: { item: NasItem; entry: Container | Machine
               onRun={(action) => powerNasItem(item, action)}
             />
           ) : (
-            <PowerOff section={id === 'nas' ? 'nas' : 'docker'} />
+            <PowerOff section={isNas(id) ? 'nas' : 'docker'} />
           )}
           {hasLogs ? (
             <WindowTabs label={nameOf(entry)} tabs={TABS} tab={tab} onTab={setTab}>
               {tab === 'overview' ? (
                 overview
               ) : (
-                <LogView id={target} label={`Log of ${nameOf(entry)}`} load={(query) => source.nasAppLog(name, query)} />
+                <LogView id={target} label={`Log of ${nameOf(entry)}`} load={(query) => source.appLog(item, query)} />
               )}
             </WindowTabs>
           ) : (

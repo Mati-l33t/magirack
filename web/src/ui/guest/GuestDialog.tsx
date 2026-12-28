@@ -4,6 +4,7 @@ import type { Guest } from '../../data/types'
 import { useApp } from '../../state/app'
 import { guestTarget, powerGuest, useControl } from '../../state/control'
 import { HostContext, useHost } from '../../state/hosts'
+import { useIsOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
 import { PENDING_LABEL } from '../format'
 import { AppLinks } from '../AppIcon'
@@ -32,6 +33,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
   const target = guestTarget(guest.key)
   const pending = useControl((state) => state.pending[target])
   const { control, problem } = useHost()
+  const owner = useIsOwner()
   const status = problem ? problem.title : pending ? PENDING_LABEL[pending] : guest.running ? 'Running' : 'Stopped'
   const state = problem ? 'stopped' : pending ? 'pending' : guest.running ? 'running' : 'stopped'
 
@@ -41,7 +43,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
     else onClose()
   }
   return (
-    <Window labelledBy="guest-name" onClose={onClose} onCancel={cancel} sticky={editing || tab === 'console'}>
+    <Window labelledBy="guest-name" compact={!owner} onClose={onClose} onCancel={cancel} sticky={editing || tab === 'console'}>
       <header>
         <div className="guest-heading">
           <h2 id="guest-name" tabIndex={-1}>{guest.name}</h2>
@@ -53,7 +55,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
             </span>
           </p>
         </div>
-        {!editing && (
+        {owner && !editing && (
           <button type="button" className="button edit-button" onClick={() => setEditing(true)}>
             <EditIcon />
             Edit
@@ -67,6 +69,10 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
       </header>
       {editing ? (
         <GuestEditor guest={guest} onDone={() => setEditing(false)} />
+      ) : !owner ? (
+        <div className="tab-panel">
+          <GuestOverview guest={guest} />
+        </div>
       ) : (
         <>
           {control.guests ? (

@@ -19,8 +19,15 @@ const (
 	EventTest   Event = "test"
 )
 
-// levelOK is the level of messages that need no action.
-const levelOK = "ok"
+const (
+	// levelOK is the level of messages that need no action.
+	levelOK     = "ok"
+	levelFailed = string(monitor.HealthFailed)
+
+	// Services refuse messages that are much longer than these.
+	longestTitle = 200
+	longestText  = 3000
+)
 
 // Message is what the owner gets to read. Each service shows it in its own way.
 type Message struct {
@@ -42,7 +49,7 @@ func (m Message) only(serious bool) Message {
 	}
 	var kept []store.Alert
 	for _, alert := range m.Alerts {
-		if alert.Level == string(monitor.HealthFailed) {
+		if alert.Level == levelFailed {
 			kept = append(kept, alert)
 		}
 	}
@@ -60,11 +67,30 @@ func (m Message) level() string {
 		return levelOK
 	}
 	for _, alert := range m.Alerts {
-		if alert.Level == string(monitor.HealthFailed) {
+		if alert.Level == levelFailed {
 			return alert.Level
 		}
 	}
 	return string(monitor.HealthWarning)
+}
+
+// color goes with the level, as in 0xff0000 for red.
+func (m Message) color() int {
+	switch m.level() {
+	case levelFailed:
+		return 0xe5484d
+	case levelOK:
+		return 0x35c27e
+	default:
+		return 0xffb020
+	}
+}
+
+func clip(text string, longest int) string {
+	if letters := []rune(text); len(letters) > longest {
+		return string(letters[:longest-1]) + "…"
+	}
+	return text
 }
 
 func headline(alert store.Alert) string {
@@ -75,6 +101,10 @@ func headline(alert store.Alert) string {
 }
 
 func (m Message) title() string {
+	return clip(m.fullTitle(), longestTitle)
+}
+
+func (m Message) fullTitle() string {
 	switch {
 	case m.Event == EventTest:
 		return "MagiRack can reach you"
@@ -98,6 +128,10 @@ func (m Message) title() string {
 }
 
 func (m Message) text() string {
+	return clip(m.fullText(), longestText)
+}
+
+func (m Message) fullText() string {
 	switch {
 	case m.Event == EventTest:
 		return "Alerts from your rack will arrive here."

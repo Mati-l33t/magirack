@@ -1,5 +1,5 @@
 import { demoStrain } from './demoLog'
-import type { Container, Custom, DockerStatus, Machine, NasDisk, NasItem, NasStatus, Profile } from './types'
+import type { BoxId, Container, Custom, Machine, NasDisk, NasItem, NasStatus, Profile } from './types'
 import { wave } from './wave'
 
 const DAY = 86_400
@@ -47,11 +47,11 @@ const VERSIONS: Record<string, [version: string, newest?: string]> = {
   postgres: ['17.7'],
 }
 
-/** By the number of the server and the name. */
+/** By the server and the name. */
 const keyOf = ({ server, name }: Pick<NasItem, 'server' | 'name'>) => `${server} ${name}`
 
 const profiles = new Map<string, Profile>([
-  ['0 paperless', { name: 'Documents', apps: [{ name: 'Paperless', url: 'https://documents.example.org', icon: 'paperless-ngx' }] }],
+  ['nas paperless', { name: 'Documents', apps: [{ name: 'Paperless', url: 'https://documents.example.org', icon: 'paperless-ngx' }] }],
 ])
 
 export const setDemoNasProfile = (item: NasItem, profile: Profile) => void profiles.set(keyOf(item), profile)
@@ -73,7 +73,7 @@ const changeOf = (key: string, time: number) => {
   return change && change.since <= time ? change : null
 }
 
-function container(time: number, server: number, entry: DemoContainer, index: number): Container {
+function container(time: number, server: BoxId, entry: DemoContainer, index: number): Container {
   const [name, image, icon, port, memory, initially = true] = entry
   const [version, newest] = VERSIONS[name]
   const key = keyOf({ server, name })
@@ -84,14 +84,14 @@ function container(time: number, server: number, entry: DemoContainer, index: nu
     id: name,
     name,
     image,
-    project: server === 0 ? 'media' : 'home',
+    project: server === 'nas' ? 'media' : 'home',
     running,
     health: running ? 'ok' : 'unknown',
     status: running ? `Up ${age}` : `Exited (0) ${age} ago`,
-    cpu: running ? wave(time, index + 120 + server * 20, 60) * 0.12 : null,
+    cpu: running ? wave(time, index + (server === 'nas' ? 120 : 140), 60) * 0.12 : null,
     memory: running ? (memory || 0.1) * GIB : null,
     icon,
-    links: running ? [{ port, url: `http://192.0.2.${20 + server}:${port}` }] : [],
+    links: running ? [{ port, url: `http://192.0.2.${server === 'nas' ? 20 : 21}:${port}` }] : [],
     version,
     created: BUILT - index * 6 * DAY,
     notes: 'https://github.com/',
@@ -101,7 +101,7 @@ function container(time: number, server: number, entry: DemoContainer, index: nu
 }
 
 function machine(time: number, name: string, cores: number, memory: number, initially: boolean): Machine {
-  const key = keyOf({ server: 0, name })
+  const key = keyOf({ server: 'nas', name })
   const running = changeOf(key, time)?.running ?? initially
   return {
     name,
@@ -116,7 +116,10 @@ function machine(time: number, name: string, cores: number, memory: number, init
   }
 }
 
-export const demoNas = (time: number, disks: NasDisk[]): NasStatus => ({
+export const demoNas = (time: number, disks: NasDisk[], sign: string): NasStatus => ({
+  id: 0,
+  sign,
+  control: true,
   system: 'OpenMediaVault',
   name: 'nas',
   model: '2U storage server',
@@ -153,14 +156,15 @@ export const demoNas = (time: number, disks: NasDisk[]): NasStatus => ({
     { name: 'SSH', description: '', state: 'running' },
     { name: 'Rsync', description: '', state: 'off' },
   ],
-  containers: CONTAINERS.map((entry, index) => container(time, 0, entry, index)),
+  containers: CONTAINERS.map((entry, index) => container(time, 'nas', entry, index)),
   machines: [machine(time, 'windows-11', 4, 8, true), machine(time, 'test-lab', 2, 4, false)],
   problem: null,
 })
 
 export const DEMO_DOCKER = 1
+const DOCKER_DEVICE: BoxId = `docker/${DEMO_DOCKER}`
 
-export const demoDocker = (time: number, sign: string): DockerStatus => ({
+export const demoDocker = (time: number, sign: string): NasStatus => ({
   id: DEMO_DOCKER,
   sign,
   control: true,
@@ -196,7 +200,7 @@ export const demoDocker = (time: number, sign: string): DockerStatus => ({
     { name: 'Docker', description: '', state: 'running' },
     { name: 'SSH', description: '', state: 'running' },
   ],
-  containers: DOCKER_CONTAINERS.map((entry, index) => container(time, DEMO_DOCKER, entry, index)),
+  containers: DOCKER_CONTAINERS.map((entry, index) => container(time, DOCKER_DEVICE, entry, index)),
   machines: [],
   problem: null,
 })

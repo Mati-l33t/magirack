@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { get, send } from '../data/api'
 import type { ReleaseStatus } from '../data/types'
 import { readRoute } from './route'
+import { isOwner } from './session'
 
 const REFRESH = 30 * 60_000
 const FOLLOW = 1500
@@ -20,6 +21,7 @@ export const isInstalling = ({ status }: Pick<ReleaseState, 'status'>) =>
   status?.progress?.state === 'waiting' || status?.progress?.state === 'installing'
 
 let following = 0
+let lastVersion = ''
 
 export const useRelease = create<ReleaseState>((set, read) => {
   /** MagiRack restarts during an update, so failed requests are expected here. */
@@ -51,8 +53,9 @@ export const useRelease = create<ReleaseState>((set, read) => {
       const status = await get<ReleaseStatus>('release').catch(() => null)
       if (!status) return
       // Nobody reloads a display on the wall, so it moves to a new version by itself.
-      const known = read().status?.version
-      if (readRoute().wall && known && known !== status.version) return location.reload()
+      if (readRoute().wall && lastVersion && lastVersion !== status.version) return location.reload()
+      lastVersion = status.version
+      if (!isOwner()) return set({ status: null })
       set({ status })
       if (isInstalling(read())) follow()
     },

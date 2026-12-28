@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -131,25 +132,20 @@ func measure(sample monitor.Sample) map[string]float64 {
 			values[device+"/"+name] = *value
 		}
 	}
-	noteNAS := func(device string, nas *monitor.NAS) {
-		note(device, "cpu", nas.CPU)
-		note(device, "memory", &nas.MemoryUsed)
-		note(device, "temperature", nas.Temperature)
-		note(device, "used", &nas.Used)
-		note(device, "received", nas.Received)
-		note(device, "sent", nas.Sent)
-	}
 	for _, host := range sample.Hosts {
 		note(host.ID, "power", host.Power)
 		if len(host.CPUTemperatures) > 0 {
 			note(host.ID, "temperature", new(slices.Max(host.CPUTemperatures)))
 		}
 	}
-	if nas := sample.NAS; nas != nil {
-		noteNAS(monitor.SourceNAS, nas)
-	}
-	for _, server := range sample.Dockers {
-		noteNAS(server.Source(), &server.NAS)
+	for _, server := range slices.Concat(sample.NAS, sample.Dockers) {
+		device := server.Source()
+		note(device, "cpu", server.CPU)
+		note(device, "memory", &server.MemoryUsed)
+		note(device, "temperature", server.Temperature)
+		note(device, "used", &server.Used)
+		note(device, "received", server.Received)
+		note(device, "sent", server.Sent)
 	}
 	if firewall := sample.Firewall; firewall != nil {
 		note(monitor.SourceFirewall, "cpu", firewall.CPU)
@@ -171,6 +167,15 @@ func measure(sample monitor.Sample) map[string]float64 {
 		note(monitor.SourceUPS, "load", ups.Load)
 		note(monitor.SourceUPS, "power", ups.Power)
 		note(monitor.SourceUPS, "voltage", ups.Voltage)
+	}
+	for _, website := range sample.Websites {
+		// It is the share of the time in which the website worked.
+		switch series := monitor.SourceWebsite + strconv.Itoa(website.ID) + "/up"; {
+		case website.Problem != nil:
+			values[series] = 0
+		case website.Delay != nil:
+			values[series] = 1
+		}
 	}
 	return values
 }
@@ -224,6 +229,7 @@ var names = map[string][]string{
 	monitor.SourceNAS:      {"cpu", "memory", "temperature", "used", "received", "sent"},
 	monitor.SourceFirewall: {"cpu", "download", "upload", "blocked", "states", "temperature", "delay", "loss"},
 	monitor.SourceUPS:      {"charge", "load", "power", "voltage"},
+	monitor.SourceWebsite:  {"up"},
 }
 
 // Course reads how the values of a server or another device went.
@@ -233,8 +239,11 @@ func (r *Recorder) Course(device, length string) ([]Point, error) {
 		return nil, ErrUnknownRange
 	}
 	known := names[device]
-	if strings.HasPrefix(device, monitor.SourceDocker) {
+	if strings.HasPrefix(device, monitor.SourceNAS+"/") || strings.HasPrefix(device, monitor.SourceDocker) {
 		known = names[monitor.SourceNAS]
+	}
+	if strings.HasPrefix(device, monitor.SourceWebsite) {
+		known = names[monitor.SourceWebsite]
 	}
 	if known == nil {
 		known = names["host"]

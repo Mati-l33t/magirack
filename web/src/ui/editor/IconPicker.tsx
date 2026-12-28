@@ -4,7 +4,7 @@ import { useRequest } from '../../state/useRequest'
 import { AppIcon } from '../AppIcon'
 import { SearchIcon, UploadIcon } from '../icons'
 
-const IMAGE_TYPES = '.svg,.png,.webp,.jpg,.jpeg,.gif'
+export const IMAGE_TYPES = '.svg,.png,.webp,.jpg,.jpeg,.gif'
 
 interface IconPickerProps {
   /** Name to search for at first. */

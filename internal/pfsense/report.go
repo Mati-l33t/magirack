@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/Mati-l33t/magirack/internal/bounds"
@@ -21,7 +22,9 @@ import (
 
 const (
 	// ReportVersion is the version of the program that MagiRack hands out.
-	ReportVersion = 2
+	ReportVersion = 3
+	// knowsPackages is the first version that finds out whether a package is turned on.
+	knowsPackages = 3
 
 	// MostPacked and mostUnpacked limit the size of a report in bytes.
 	MostPacked   = 2 << 20
@@ -290,5 +293,23 @@ func OpenReport(key string, sealed []byte) (Report, error) {
 	}
 	err = json.Unmarshal(plain, &report)
 	bounds.Clamp(&report)
+	if report.Version < knowsPackages && report.State != nil {
+		report.State.doubtPackages()
+	}
 	return report, err
+}
+
+// ownServices are the ones of pfSense itself. It knows whether they are turned on.
+var ownServices = []string{
+	"bsnmpd", "captiveportal", "dhcpd", "dhcrelay", "dhcrelay6", "dnsmasq", "dpinger", "igmpproxy", "ipsec", "kea-dhcp4",
+	"kea-dhcp6", "miniupnpd", "ntpd", "openvpn", "pcscd", "radvd", "sshd", "syslogd", "unbound",
+}
+
+// doubtPackages takes back that the services of packages are enabled. pfSense
+// says so about all of them, and older programs passed it on.
+func (s *State) doubtPackages() {
+	for index := range s.Services {
+		service := &s.Services[index]
+		service.Enabled = service.Enabled && slices.Contains(ownServices, service.Name)
+	}
 }

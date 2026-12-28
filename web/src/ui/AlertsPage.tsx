@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { source } from '../data/source'
 import type { Attention, PastAlert } from '../data/types'
 import { useApp } from '../state/app'
 import { openMoment, reachesBack } from '../state/replay'
-import { leaveDevice, openPage, openRoute, openSettings } from '../state/route'
+import { openPage, openRoute } from '../state/route'
+import { useIsOwner } from '../state/session'
 import { useTelemetry } from '../state/telemetry'
 import { useMutedAttention, useRackAttention } from '../state/useAttention'
 import { useNow } from '../state/useNow'
 import { useRequest } from '../state/useRequest'
 import { clock, count, date, moment, span } from './format'
-import { AlertIcon, BackIcon, BellIcon, CheckIcon, ChevronIcon, HistoryIcon, SettingsIcon } from './icons'
+import { AlertIcon, BellIcon, CheckIcon, ChevronIcon, HistoryIcon } from './icons'
+import { PanelPage } from './PanelPage'
 
 const DAY = 86_400
 const STRIP_DAYS = 30
@@ -41,6 +43,7 @@ function useChange() {
 }
 
 function Current({ item: { id, level, title, page, since } }: { item: Attention }) {
+  const owner = useIsOwner()
   const [muting, setMuting] = useState(false)
   const { busy, error, run } = useChange()
   const now = useNow()
@@ -56,26 +59,29 @@ function Current({ item: { id, level, title, page, since } }: { item: Attention 
         </span>
         <ChevronIcon />
       </button>
-      <div className="alert-actions">
-        {muting ? (
-          MUTES.map(({ hours, name }) => (
-            <button key={hours} type="button" className="button" disabled={busy} onClick={() => run(() => source.muteAlert(id, hours))}>
-              {name}
+      {owner && (
+        <div className="alert-actions">
+          {muting ? (
+            MUTES.map(({ hours, name }) => (
+              <button key={hours} type="button" className="button" disabled={busy} onClick={() => run(() => source.muteAlert(id, hours))}>
+                {name}
+              </button>
+            ))
+          ) : (
+            <button type="button" className="button" onClick={() => setMuting(true)}>
+              <BellIcon crossed />
+              Mute
             </button>
-          ))
-        ) : (
-          <button type="button" className="button" onClick={() => setMuting(true)}>
-            <BellIcon crossed />
-            Mute
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {error && <p className="problem">{error}</p>}
     </li>
   )
 }
 
 function Muted({ item: { id, title, muted } }: { item: Attention }) {
+  const owner = useIsOwner()
   const { busy, error, run } = useChange()
   return (
     <li className="alert-card" data-level="muted">
@@ -85,9 +91,11 @@ function Muted({ item: { id, title, muted } }: { item: Attention }) {
           <strong>{title}</strong>
           <small>{error ?? (muted?.until ? `Hidden until ${moment(muted.until)}` : 'Hidden until it is solved')}</small>
         </span>
-        <button type="button" className="button" disabled={busy} onClick={() => run(() => source.unmuteAlert(id))}>
-          Show again
-        </button>
+        {owner && (
+          <button type="button" className="button" disabled={busy} onClick={() => run(() => source.unmuteAlert(id))}>
+            Show again
+          </button>
+        )}
       </div>
     </li>
   )
@@ -168,7 +176,7 @@ function Earlier({ alerts }: { alerts: PastAlert[] }) {
 
 /** What needs a look now, what is muted, and what happened before. */
 export function AlertsPage() {
-  const open = useApp((state) => state.alerts)
+  const open = useApp((state) => state.panel === 'alerts')
   return open && <OpenAlerts />
 }
 
@@ -185,69 +193,50 @@ function OpenAlerts() {
   )
   const earlier = data?.filter(({ endedAt }) => endedAt !== null)
 
-  useEffect(() => {
-    const leave = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && useApp.getState().settings === null) leaveDevice()
-    }
-    document.addEventListener('keydown', leave)
-    return () => document.removeEventListener('keydown', leave)
-  }, [])
-
   const summary = [current.length > 0 ? `${current.length} now` : 'Everything is fine', muted.length > 0 && `${muted.length} muted`]
   return (
-    <article className="page glass" aria-label="Alerts">
-      <header>
-        <button type="button" className="icon-button" aria-label="Back" onClick={leaveDevice}>
-          <BackIcon />
-        </button>
-        <span className="page-icon" data-online={ready ? current.length === 0 : undefined}>
-          <BellIcon />
-        </span>
-        <div>
-          <h2>Alerts</h2>
-          <p>{ready ? summary.filter(Boolean).join(', ') : empty ? 'Nothing is connected yet' : 'Waiting for data'}</p>
-        </div>
-        <button type="button" className="button alert-settings" onClick={() => openSettings('alerts')}>
-          <SettingsIcon />
-          Messages
-        </button>
-      </header>
-      <div className="page-body">
-        {ready && (
-          <ul className="alert-cards" aria-label="Now">
-            {current.map((item) => (
-              <Current key={item.id} item={item} />
-            ))}
-            {current.length === 0 && (
-              <li className="alert-card" data-level="none">
-                <div className="alert-open">
-                  <CheckIcon />
-                  <strong>Nothing needs your attention</strong>
-                </div>
-              </li>
-            )}
-            {muted.map((item) => (
-              <Muted key={item.id} item={item} />
-            ))}
-          </ul>
-        )}
-        {data && <Strip alerts={data} />}
-        {error && <p className="problem">{error}</p>}
-        {earlier && (
-          <section>
-            <div className="section-title">
-              <h3>Earlier</h3>
-              <p>{earlier.length > 0 ? `${count(earlier.length)} solved` : ''}</p>
-            </div>
-            {earlier.length > 0 ? <Earlier alerts={earlier} /> : <p className="empty">No solved alerts in this time.</p>}
-            {days < YEAR_DAYS && (
-              <button type="button" className="button" onClick={() => setDays(YEAR_DAYS)}>
-                Show the last year
-              </button>
-            )}
-          </section>
-        )}
-      </div>
-    </article>
+    <PanelPage
+      title="Alerts"
+      detail={ready ? summary.filter(Boolean).join(', ') : empty ? 'Nothing is connected yet' : 'Waiting for data'}
+      icon={<BellIcon />}
+      fine={ready ? current.length === 0 : undefined}
+      settings="alerts"
+      settingsName="Messages"
+    >
+      {ready && (
+        <ul className="alert-cards" aria-label="Now">
+          {current.map((item) => (
+            <Current key={item.id} item={item} />
+          ))}
+          {current.length === 0 && (
+            <li className="alert-card" data-level="none">
+              <div className="alert-open">
+                <CheckIcon />
+                <strong>Nothing needs your attention</strong>
+              </div>
+            </li>
+          )}
+          {muted.map((item) => (
+            <Muted key={item.id} item={item} />
+          ))}
+        </ul>
+      )}
+      {data && <Strip alerts={data} />}
+      {error && <p className="problem">{error}</p>}
+      {earlier && (
+        <section>
+          <div className="section-title">
+            <h3>Earlier</h3>
+            <p>{earlier.length > 0 ? `${count(earlier.length)} solved` : ''}</p>
+          </div>
+          {earlier.length > 0 ? <Earlier alerts={earlier} /> : <p className="empty">No solved alerts in this time.</p>}
+          {days < YEAR_DAYS && (
+            <button type="button" className="button" onClick={() => setDays(YEAR_DAYS)}>
+              Show the last year
+            </button>
+          )}
+        </section>
+      )}
+    </PanelPage>
   )
 }

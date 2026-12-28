@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,21 @@ func TestReport(t *testing.T) {
 	}
 	if _, err := OpenReport(NewReportKey(), seal(t, key, "{}")); !errors.Is(err, ErrReport) {
 		t.Errorf("another key: %v", err)
+	}
+}
+
+// Programs before version 3 called every package enabled, also those that are turned off.
+func TestPackagesOfOldReports(t *testing.T) {
+	key := NewReportKey()
+	for version, want := range map[int]bool{2: false, 3: true} {
+		report, err := OpenReport(key, seal(t, key, fmt.Sprintf(`{"version":%d,"state":{"services":[{"name":"haproxy","enabled":true},{"name":"unbound","enabled":true},{"name":"ntpd"}]}}`, version)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		services := report.State.Services
+		if services[0].Enabled != want || !services[1].Enabled || services[2].Enabled {
+			t.Errorf("version %d: %+v", version, services)
+		}
 	}
 }
 

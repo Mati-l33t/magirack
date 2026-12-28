@@ -3,14 +3,17 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/proxmox"
+	"github.com/Mati-l33t/magirack/internal/truenas"
 )
 
 func open(t *testing.T, directory string) *Store {
@@ -67,7 +70,7 @@ func TestMigrationKeepsTheServer(t *testing.T) {
 		t.Errorf("profiles = %+v, %v", profiles, err)
 	}
 	signs, err := database.Signs()
-	if err != nil || !reflect.DeepEqual(signs, Signs{Servers: map[string]string{"1": "Atlas"}, NAS: "Vault"}) {
+	if err != nil || !reflect.DeepEqual(signs, Signs{Servers: map[string]string{"1": "Atlas"}, NAS: map[int]string{0: "Vault"}}) {
 		t.Errorf("signs = %+v, %v", signs, err)
 	}
 	for setting, want := range map[string]bool{"proxmox": false, "proxmox-control": false, "pfsense": true} {
@@ -159,31 +162,161 @@ func TestNASProfiles(t *testing.T) {
 	}
 }
 
-func TestDockerServers(t *testing.T) {
-	database := open(t, t.TempDir())
-	first := linuxnas.Connection{Addresses: []string{"192.0.2.7:22"}, HostKey: "a"}
-	second := linuxnas.Connection{Addresses: []string{"192.0.2.8:22"}, HostKey: "b"}
-	for want, connection := range []linuxnas.Connection{first, second} {
-		if id, err := database.ConnectDocker(connection); err != nil || id != want+1 {
-			t.Errorf("number = %d (%v), want %d", id, err, want+1)
+// before creates a database as it was after some of the migrations.
+func before(t *testing.T, version int, content string) string {
+	t.Helper()
+	directory := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(directory, "magirack.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, statement := range append(slices.Clone(migrations[:version]), fmt.Sprintf("PRAGMA user_version = %d", version), content) {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := errors.Join(database.SaveDockerControl(1, "one", true), database.SaveDockerControl(2, "two", false), database.DisconnectDocker(1)); err != nil {
+	return directory
+}
+
+// oneNAS is the version of the database that knew only one NAS.
+const oneNAS = 10
+
+func TestMigrationKeepsTheNAS(t *testing.T) {
+	const others = `
+		INSERT INTO docker_servers VALUES
+			(1, 'a', '{"addresses":["192.0.2.7:22"],"hostKey":"a"}', 'crane-control', 1),
+			(2, 'b', '{"addresses":["192.0.2.8:22"],"hostKey":"b"}', '', 0),
+			(3, 'n', NULL, '', 0);
+		INSERT INTO nas_log VALUES (5, 'kernel', 'started', 6, 1);
+		INSERT INTO nas_stops (stopped_at, back_at, clean) VALUES (1, 2, 0);
+		INSERT INTO nas_profiles VALUES (0, 'container', 'web', '{"name":"Shop","apps":[]}');
+		INSERT INTO settings VALUES ('nas-boot', '{"boot":"x"}'), ('openmediavault-key', '"reading"'),
+			('signs', '{"servers":null,"dockers":{"2":"Barge"},"nas":"Vault","firewall":"Wall","switch":"","ups":""}');`
+	docker := []NASServer{
+		{ID: 1, Kind: KindDocker, Connection: NASConnection{Program: &linuxnas.Connection{Addresses: []string{"192.0.2.7:22"}, HostKey: "a"}}, Control: NASControl{Allowed: true, Key: "crane-control"}},
+		{ID: 2, Kind: KindDocker, Connection: NASConnection{Program: &linuxnas.Connection{Addresses: []string{"192.0.2.8:22"}, HostKey: "b"}}},
+	}
+	program := NASConnection{Program: &linuxnas.Connection{Addresses: []string{"192.0.2.9:22"}, HostKey: "n"}}
+	api := NASConnection{TrueNAS: &truenas.Connection{URL: "https://192.0.2.5:443", User: "magirack", Key: "1-a", Fingerprint: "AB"}}
+	const (
+		programSetting = `INSERT INTO settings VALUES ('openmediavault', '{"addresses":["192.0.2.9:22"],"hostKey":"n"}');`
+		apiSetting     = `INSERT INTO settings VALUES ('truenas', '{"url":"https://192.0.2.5:443","user":"magirack","key":"1-a","fingerprint":"AB"}');`
+	)
+	tests := map[string]struct {
+		settings string
+		want     []NASServer
+	}{
+		"none":        {"", nil},
+		"only read":   {programSetting, []NASServer{{Kind: KindNAS, Connection: program}}},
+		"key made":    {programSetting + `INSERT INTO settings VALUES ('openmediavault-control-key', '"k\n1"');`, []NASServer{{Kind: KindNAS, Connection: program, Control: NASControl{Key: "k\n1"}}}},
+		"control":     {programSetting + `INSERT INTO settings VALUES ('openmediavault-control-key', '"k"'), ('openmediavault-control', 'true');`, []NASServer{{Kind: KindNAS, Connection: program, Control: NASControl{Allowed: true, Key: "k"}}}},
+		"TrueNAS":     {apiSetting, []NASServer{{Kind: KindNAS, Connection: api}}},
+		"its control": {apiSetting + `INSERT INTO settings VALUES ('truenas-control', '{"user":"c","key":"2-b"}');`, []NASServer{{Kind: KindNAS, Connection: api, Control: NASControl{Allowed: true, TrueNAS: &truenas.Key{User: "c", Key: "2-b"}}}}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			database := open(t, before(t, oneNAS, others+test.settings))
+			if servers, err := database.NASServers(); err != nil || !reflect.DeepEqual(servers, append(test.want, docker...)) {
+				t.Errorf("servers = %+v, %v", servers, err)
+			}
+			if signs, err := database.Signs(); err != nil || !reflect.DeepEqual(signs, Signs{NAS: map[int]string{0: "Vault", 2: "Barge"}, Firewall: "Wall"}) {
+				t.Errorf("signs = %+v, %v", signs, err)
+			}
+			lines, err := database.Log(0, LogQuery{Before: 10, Level: 7, Limit: 10})
+			if err != nil || len(lines) != 1 || lines[0].Text != "started" {
+				t.Errorf("log = %+v, %v", lines, err)
+			}
+			if stops, err := database.Stops(0, 10); err != nil || len(stops) != 1 {
+				t.Errorf("stops = %+v, %v", stops, err)
+			}
+			if profiles, err := database.NASProfiles(); err != nil || profiles[NASItem{Kind: "container", Name: "web"}].Name != "Shop" {
+				t.Errorf("profiles = %+v, %v", profiles, err)
+			}
+			for setting, want := range map[string]bool{"nas-boot/0": true, "nas-key": true, "nas-boot": false, "openmediavault": false, "openmediavault-key": false, "openmediavault-control-key": false, "truenas": false, "truenas-control": false} {
+				var value any
+				if found, err := database.Setting(setting, &value); err != nil || found != want {
+					t.Errorf("setting %s: %v, %v", setting, found, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNASServers(t *testing.T) {
+	database := open(t, t.TempDir())
+	at := func(address, hostKey string) NASConnection {
+		return NASConnection{Program: &linuxnas.Connection{Addresses: []string{address}, HostKey: hostKey}}
+	}
+	api := NASConnection{TrueNAS: &truenas.Connection{URL: "https://192.0.2.5:443", User: "u", Key: "k"}}
+	connect := func(kind NASKind, connection NASConnection, want int) {
+		t.Helper()
+		if id, err := database.ConnectNAS(kind, connection); err != nil || id != want {
+			t.Errorf("number = %d (%v), want %d", id, err, want)
+		}
+	}
+	first, second := at("192.0.2.7:22", "a"), at("192.0.2.8:22", "b")
+	// The first NAS gets the number that a single one always had.
+	connect(KindDocker, first, 1)
+	connect(KindNAS, second, 0)
+	connect(KindNAS, api, 2)
+	allowed, prepared := NASControl{Allowed: true, Key: "one"}, NASControl{Key: "two"}
+	if err := errors.Join(database.SaveNASControl(1, allowed), database.SaveNASControl(0, prepared), database.DisconnectNAS(1)); err != nil {
 		t.Fatal(err)
 	}
 	// Nothing may be allowed on a server that is gone.
-	if err := database.SaveDockerControl(1, "late", true); err != nil {
+	if err := database.SaveNASControl(1, allowed); err != nil {
 		t.Fatal(err)
 	}
-	if servers, err := database.DockerServers(); err != nil || !reflect.DeepEqual(servers, []DockerServer{{2, second, "two", false}}) {
-		t.Errorf("servers = %+v, %v", servers, err)
+	expect := func(want ...NASServer) {
+		t.Helper()
+		if servers, err := database.NASServers(); err != nil || !reflect.DeepEqual(servers, want) {
+			t.Errorf("servers = %+v, %v, want %+v", servers, err, want)
+		}
 	}
-	first.Addresses = []string{"192.0.2.9:22"}
-	if id, err := database.ConnectDocker(first); err != nil || id != 1 {
-		t.Errorf("number of a known server = %d, %v", id, err)
+	nas, box := NASServer{ID: 0, Kind: KindNAS, Connection: second, Control: prepared}, NASServer{ID: 2, Kind: KindNAS, Connection: api}
+	expect(nas, box)
+	moved := at("192.0.2.9:22", "a")
+	connect(KindDocker, moved, 1)
+	expect(nas, NASServer{ID: 1, Kind: KindDocker, Connection: moved}, box)
+	// The same server can come back as the other kind, and has other names there.
+	connect(KindNAS, first, 3)
+
+	elsewhere := NASConnection{TrueNAS: &truenas.Connection{URL: "https://192.0.2.6:443", User: "u", Key: "k"}}
+	if err := errors.Join(database.DisconnectNAS(1), database.DisconnectNAS(3), database.MoveNAS(2, elsewhere), database.MoveNAS(3, api)); err != nil {
+		t.Fatal(err)
 	}
-	if servers, err := database.DockerServers(); err != nil || !reflect.DeepEqual(servers[0], DockerServer{ID: 1, Connection: first}) {
-		t.Errorf("servers = %+v, %v", servers, err)
+	box.Connection = elsewhere
+	expect(nas, box)
+	// An address that a server had before is free again.
+	connect(KindNAS, api, 4)
+	if err := errors.Join(database.DisconnectNAS(4), database.MoveNAS(2, api)); err != nil {
+		t.Fatal(err)
+	}
+	box.Connection = api
+	expect(nas, box)
+}
+
+func TestLogsStayApart(t *testing.T) {
+	database := open(t, t.TempDir())
+	line := []LogLine{{Time: 5, Level: 6, Source: "kernel", Text: "started"}}
+	for server := range 2 {
+		if err := errors.Join(database.SaveLog(server, line), database.SaveStop(server, Stop{BackAt: 5})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(database.CleanLog(2, 100, 100, 0), database.DeleteStops(2, 100), database.KeepLog(1, 0, 10, 5), database.ForgetLog(0)); err != nil {
+		t.Fatal(err)
+	}
+	for server, want := range []int{0, 1} {
+		lines, err := database.Log(server, LogQuery{Before: 10, Level: 7, Limit: 10})
+		stops, problem := database.Stops(server, 10)
+		if err != nil || problem != nil || len(lines) != want || len(stops) != want {
+			t.Errorf("server %d: %d lines, %d stops, %v, %v", server, len(lines), len(stops), err, problem)
+		}
+	}
+	if last, err := database.LastLogTime(0, 10); err != nil || last != 0 {
+		t.Errorf("last = %d, %v", last, err)
 	}
 }
 

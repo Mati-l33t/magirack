@@ -43,6 +43,8 @@ function Lines({ label, lines, between, onEarlier }: LinesProps) {
   const box = useRef<HTMLDivElement>(null)
   const follows = useRef(true)
   const height = useRef(0)
+  /** The log of a single container names no source. */
+  const named = lines.some(({ source }) => source)
 
   useLayoutEffect(() => {
     const element = box.current
@@ -69,7 +71,7 @@ function Lines({ label, lines, between, onEarlier }: LinesProps) {
           Show earlier lines
         </button>
       )}
-      <ol>
+      <ol data-named={named}>
         {lines.map((line, index) => {
           const previous = lines[index - 1]
           return (
@@ -78,7 +80,7 @@ function Lines({ label, lines, between, onEarlier }: LinesProps) {
               {(!previous || date(seconds(previous)) !== date(seconds(line))) && <li className="log-day">{date(seconds(line))}</li>}
               <li data-level={levelOf(line)}>
                 <time>{exactClock(line)}</time>
-                <strong>{line.source}</strong>
+                {named && <strong>{line.source}</strong>}
                 <span>{line.text}</span>
               </li>
             </Fragment>
@@ -139,7 +141,7 @@ export function LogView({ id, label, load, until = null, between, children }: Lo
         />
       ) : (
         <p className="empty">
-          {error ?? (!shown ? 'Loading the log' : search || level !== 'all' ? 'Nothing matches this search.' : 'There are no lines from this time.')}
+          {error ?? (!shown ? 'Loading the log' : search || level !== 'all' ? 'Nothing matches this search.' : end === null ? 'There are no lines yet.' : 'There are no lines from this time.')}
         </p>
       )}
     </div>

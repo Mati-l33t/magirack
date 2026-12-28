@@ -13,14 +13,20 @@ import { Stepper } from './Stepper'
 const REFRESH_SECONDS = 15
 const LONGEST_NAME = 40
 
+interface Field {
+  name: 'address' | 'secret' | 'port' | 'user' | 'from' | 'to'
+  label: string
+  type: 'url' | 'password' | 'text' | 'email'
+  placeholder?: string
+  optional?: boolean
+}
+
 interface Service {
   id: AlertKind
   name: string
   /** How to get what the form asks for. */
   help: ReactNode
-  /** Left out when the address is always the same. */
-  address?: { label: string; placeholder: string }
-  secret?: { label: string; required: boolean }
+  fields: Field[]
 }
 
 const SERVICES: Service[] = [
@@ -28,34 +34,53 @@ const SERVICES: Service[] = [
     id: 'ntfy',
     name: 'ntfy',
     help: 'A free app for your phone that needs no account. Install ntfy, tap the plus and subscribe to the topic at the end of the address below. Anyone who knows the topic can read it, so keep the long random name.',
-    address: { label: 'Address with the topic', placeholder: 'https://ntfy.sh/my-topic' },
-    secret: { label: 'Access token, only for protected topics', required: false },
+    fields: [
+      { name: 'address', label: 'Address with the topic', type: 'url', placeholder: 'https://ntfy.sh/my-topic' },
+      { name: 'secret', label: 'Access token, only for protected topics', type: 'password', optional: true },
+    ],
+  },
+  {
+    id: 'email',
+    name: 'Email',
+    help: 'MagiRack sends through your mail provider. Search its help for "SMTP" to find the server. Gmail, iCloud and many others want an app password, which you create in the settings of your account there. Outlook.com and Hotmail can get the messages, but they no longer let other programs send with a password.',
+    fields: [
+      { name: 'to', label: 'Send to', type: 'email', placeholder: 'you@example.com' },
+      { name: 'address', label: 'Mail server', type: 'text', placeholder: 'smtp.example.com' },
+      { name: 'port', label: 'Port', type: 'text', placeholder: '587' },
+      { name: 'user', label: 'User name, mostly your address', type: 'text', optional: true },
+      { name: 'secret', label: 'Password or app password', type: 'password', optional: true },
+      { name: 'from', label: 'Sender, if it is another address', type: 'email', optional: true },
+    ],
   },
   {
     id: 'telegram',
     name: 'Telegram',
     help: 'Write to @BotFather in Telegram, send /newbot and follow the questions. Then open your new bot, send it any message and paste its token here.',
-    secret: { label: 'Token of the bot', required: true },
+    fields: [{ name: 'secret', label: 'Token of the bot', type: 'password' }],
   },
   {
     id: 'discord',
     name: 'Discord',
     help: 'In Discord, open the settings of a channel, then Integrations, Webhooks, New Webhook and Copy Webhook URL.',
-    address: { label: 'Webhook URL', placeholder: 'https://discord.com/api/webhooks/…' },
+    fields: [{ name: 'address', label: 'Webhook URL', type: 'url', placeholder: 'https://discord.com/api/webhooks/…' }],
   },
   {
     id: 'gotify',
     name: 'Gotify',
     help: 'In Gotify, create an application under Apps and copy its token.',
-    address: { label: 'Address of your Gotify server', placeholder: 'https://gotify.example.com' },
-    secret: { label: 'Token of the application', required: true },
+    fields: [
+      { name: 'address', label: 'Address of your Gotify server', type: 'url', placeholder: 'https://gotify.example.com' },
+      { name: 'secret', label: 'Token of the application', type: 'password' },
+    ],
   },
   {
     id: 'webhook',
     name: 'Webhook',
     help: 'Sends JSON with the fields event_type, title, message, level, link and alerts to any program. With a secret, each message is signed with HMAC-SHA256 in the header X-Webhook-Signature-V2.',
-    address: { label: 'Address', placeholder: 'http://192.168.1.10:8644/webhooks/alerts' },
-    secret: { label: 'Secret, if the program checks signatures', required: false },
+    fields: [
+      { name: 'address', label: 'Address', type: 'url', placeholder: 'http://192.168.1.10:8644/webhooks/alerts' },
+      { name: 'secret', label: 'Secret, if the program checks signatures', type: 'password', optional: true },
+    ],
   },
 ]
 const serviceOf = (kind: AlertKind) => SERVICES.find(({ id }) => id === kind) ?? SERVICES[0]
@@ -125,13 +150,14 @@ function NewTarget({ onAdded, onCancel }: { onAdded: () => void; onCancel?: () =
   const [kind, setKind] = useState<AlertKind>('ntfy')
   const [topic] = useState(randomTopic)
   const { busy, error, run } = useWork(onAdded)
-  const { name, help, address, secret } = serviceOf(kind)
+  const { name, help, fields } = serviceOf(kind)
 
   const add = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
     const text = (field: string) => String(values.get(field) ?? '').trim()
-    void run(() => source.addTarget({ kind, name: text('name'), address: text('address'), secret: text('secret'), serious: false }))
+    const address = [text('address'), text('port')].filter(Boolean).join(':')
+    void run(() => source.addTarget({ kind, name: text('name'), address, secret: text('secret'), user: text('user'), from: text('from'), to: text('to'), serious: false }))
   }
 
   return (
@@ -140,22 +166,30 @@ function NewTarget({ onAdded, onCancel }: { onAdded: () => void; onCancel?: () =
       <Segments label="Service" options={SERVICES} value={kind} onChange={setKind} />
       <Fragment key={kind}>
         <p>{help}</p>
-        {address && (
-          <label className="field">
-            <span>{address.label}</span>
-            <input type="url" name="address" className="mono" required autoComplete="off" spellCheck={false} defaultValue={kind === 'ntfy' ? topic : ''} placeholder={address.placeholder} />
+        <div className="target-fields" data-service={kind}>
+          {fields.map((field) => (
+            <label key={field.name} className="field" data-field={field.name}>
+              <span>{field.label}</span>
+              <input
+                type={field.type}
+                name={field.name}
+                className="mono"
+                required={!field.optional}
+                autoComplete={field.type === 'password' ? 'new-password' : 'off'}
+                autoCapitalize="none"
+                spellCheck={false}
+                inputMode={field.name === 'port' ? 'numeric' : undefined}
+                pattern={field.name === 'port' ? '[0-9]{1,5}' : undefined}
+                defaultValue={field.name === 'port' ? field.placeholder : kind === 'ntfy' && field.name === 'address' ? topic : ''}
+                placeholder={field.placeholder}
+              />
+            </label>
+          ))}
+          <label className="field" data-field="name">
+            <span>Name, if you like</span>
+            <input type="text" name="name" maxLength={LONGEST_NAME} autoComplete="off" placeholder={name} />
           </label>
-        )}
-        {secret && (
-          <label className="field">
-            <span>{secret.label}</span>
-            <input type="password" name="secret" className="mono" required={secret.required} autoComplete="new-password" spellCheck={false} />
-          </label>
-        )}
-        <label className="field">
-          <span>Name, if you like</span>
-          <input type="text" name="name" maxLength={LONGEST_NAME} autoComplete="off" placeholder={name} />
-        </label>
+        </div>
       </Fragment>
       {error && (
         <p className="problem" role="alert">

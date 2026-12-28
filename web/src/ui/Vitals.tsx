@@ -4,7 +4,7 @@ import type { Telemetry } from '../data/types'
 import { useApp } from '../state/app'
 import { useFrameEdge } from '../state/frame'
 import { summarize, titleOf } from '../state/hosts'
-import { openAlerts } from '../state/route'
+import { openPanel } from '../state/route'
 import { useTelemetry } from '../state/telemetry'
 import { useRackAttention } from '../state/useAttention'
 import { courseOf, slotAge } from './course'
@@ -20,7 +20,7 @@ function Alerts() {
   const [first] = items
   return (
     <div className="alerts">
-      <button type="button" data-level={first?.level ?? 'none'} onClick={openAlerts}>
+      <button type="button" data-level={first?.level ?? 'none'} onClick={() => openPanel('alerts')}>
         {first ? <AlertIcon /> : <CheckIcon />}
         <span>
           <strong>{first ? `${items.length} ${items.length === 1 ? 'alert' : 'alerts'}` : 'No alerts'}</strong>

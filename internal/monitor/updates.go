@@ -3,6 +3,7 @@ package monitor
 import (
 	"cmp"
 	"net/url"
+	"slices"
 
 	"github.com/Mati-l33t/magirack/internal/nas"
 )
@@ -24,10 +25,7 @@ type AppUpdate struct {
 // only built once more is left out, and so is one whose version is still looked up.
 func (s Sample) AppUpdates() []AppUpdate {
 	var list []AppUpdate
-	if s.NAS != nil {
-		list = appUpdates(SourceNAS, pageNAS, s.NAS.Containers)
-	}
-	for _, server := range s.Dockers {
+	for _, server := range slices.Concat(s.NAS, s.Dockers) {
 		list = append(list, appUpdates(server.Source(), server.page(), server.Containers)...)
 	}
 	return list

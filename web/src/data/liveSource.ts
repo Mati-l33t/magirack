@@ -1,16 +1,25 @@
 import { ask, get, openSocket, readSession, send, upload } from './api'
 import { EMPTY } from './empty'
+import { numberOf } from '../state/route'
 import type { FeedEvents, Permission, Source } from './source'
-import type { GuestTask, LogQuery, PowerAction, Problem, Telemetry } from './types'
+import type { BoxId, GuestTask, LogQuery, NasStatus, PowerAction, Problem, Telemetry } from './types'
 
 const FIRST_RETRY = 1000
 const LONGEST_RETRY = 15_000
 /** Samples come every two seconds. Without any for this long, nobody is there. */
 const LONGEST_SILENCE = 30_000
 
+/** Recordings from before there could be several NAS have a single one. */
+type Sample = Partial<Telemetry> & { nas?: NasStatus | null; signs?: { nas?: string } }
+
+function complete({ nas, ...sample }: Sample): Telemetry {
+  const nasServers = nas ? [{ ...nas, id: 0, sign: sample.signs?.nas ?? '', control: false }] : []
+  return { ...EMPTY, nasServers, ...sample }
+}
+
 interface Message {
   type: 'history' | 'sample' | 'problem'
-  samples?: Partial<Telemetry>[]
+  samples?: Sample[]
   problem: Problem | null
 }
 
@@ -45,7 +54,7 @@ function connect(events: FeedEvents) {
       const { type, samples = [], problem } = JSON.parse(data) as Message
       retry = FIRST_RETRY
       if (samples.length > 0) {
-        events.samples(samples.map((sample) => ({ ...EMPTY, ...sample })), type === 'history')
+        events.samples(samples.map(complete), type === 'history')
       }
       events.problem(problem)
       // While there is a problem, nothing else may come.
@@ -100,11 +109,20 @@ async function powerGuest(host: string, guest: string, action: PowerAction) {
   }
 }
 
-function controlPath(permission: Permission) {
-  if (!('connection' in permission)) return 'nas/control'
-  if (permission.of === 'docker') return `dockers/${permission.connection}/control`
-  return `proxmox/${permission.connection}/${permission.of === 'guests' ? 'control' : 'consoles'}`
+const PERMISSION_PATHS: Record<Permission['of'], [device: string, part: string]> = {
+  guests: ['proxmox', 'control'],
+  consoles: ['proxmox', 'consoles'],
+  nas: ['nas', 'control'],
+  truenas: ['nas', 'control'],
+  docker: ['nas', 'control'],
 }
+
+function controlPath({ of, connection }: Permission) {
+  const [device, part] = PERMISSION_PATHS[of]
+  return `${device}/${connection}/${part}`
+}
+
+const nasPath = (server: BoxId) => `nas/${numberOf(server)}`
 
 const logPart = ({ before, level, search, limit }: LogQuery) =>
   `level=${level}&limit=${limit}&search=${encodeURIComponent(search)}${before ? `&before=${Math.round(before)}` : ''}`
@@ -114,8 +132,8 @@ export const liveSource: Source = {
   hostHistory: (host, range) => get(`hosts/${host}/history?range=${range}`),
   guestHistory: (guest, range) => get(`guests/${guest}/history?range=${range}`),
   moments: async (from, step, count) => {
-    const found = await get<(Partial<Telemetry> | null)[]>(`history/moments?from=${from}&step=${step}&count=${count}`)
-    return found.map((sample) => sample && { ...EMPTY, ...sample })
+    const found = await get<(Sample | null)[]>(`history/moments?from=${from}&step=${step}&count=${count}`)
+    return found.map((sample) => sample && complete(sample))
   },
   recorded: (device, range) => get(`history?device=${encodeURIComponent(device)}&range=${range}`),
   historySize: () => get('history/size'),
@@ -139,11 +157,12 @@ export const liveSource: Source = {
   backups: (host) => get(`hosts/${host}/backups`),
   updates: (host) => get(`hosts/${host}/updates`),
   saveProfile: (guest, profile) => send('PUT', `guests/${guest}/profile`, profile),
-  saveNasProfile: (item, profile) => send('PUT', 'nas/profile', { ...item, profile }),
+  saveNasProfile: (item, profile) => send('PUT', 'nas/profile', { ...item, server: numberOf(item.server), profile }),
   imageUpdates: () => get('images'),
   setImageUpdates: (automatic) => send('PUT', 'images', { automatic }),
   checkImages: () => send('POST', 'images/check', {}),
   saveSigns: (signs) => send('PUT', 'signs', signs),
+  saveBrand: (brand) => send('PUT', 'brand', brand),
   searchIcons: (query) => get(`icons?search=${encodeURIComponent(query)}`),
   uploadIcon: async (file) => (await upload('icons', file)).id,
   iconUrl: (id) => `/api/icons/${encodeURIComponent(id)}`,
@@ -151,16 +170,20 @@ export const liveSource: Source = {
   connectServer: (form, connection) => (connection ? send('PUT', `proxmox/${connection}`, form) : send('POST', 'proxmox', form)),
   disconnectServer: (connection) => send('DELETE', `proxmox/${connection}`),
   nas: () => get('nas'),
-  nasLog: (query) => get(`nas/log?${logPart(query)}`),
-  nasAppLog: (app, query) => get(`nas/apps/${encodeURIComponent(app)}/log?${logPart(query)}`),
-  nasStops: () => get('nas/stops'),
-  connectNas: (code) => send('PUT', 'nas', { code }),
-  connectTrueNas: (form) => send('PUT', 'nas/truenas', form),
-  disconnectNas: () => send('DELETE', 'nas'),
+  nasLog: (server, query) => get(`${nasPath(server)}/log?${logPart(query)}`),
+  appLog: (item, query) => get(`${nasPath(item.server)}/apps/${encodeURIComponent(item.name)}/log?${logPart(query)}`),
+  nasStops: (server) => get(`${nasPath(server)}/stops`),
+  connectNas: (kind, code, server) => send('POST', 'nas', { kind, code, server }),
+  connectTrueNas: (form, server) => send('POST', 'nas/truenas', { ...form, server }),
+  disconnectNas: (server) => send('DELETE', `nas/${server}`),
   snmp: (device) => get(device),
   ups: () => get('ups'),
   connectUps: (address, name) => send('PUT', 'ups', { address, name }),
   disconnectUps: () => send('DELETE', 'ups'),
+  websites: () => get('websites'),
+  addWebsite: (name, address) => send('POST', 'websites', { name, address }),
+  changeWebsite: (id, name, address) => send('PUT', `websites/${id}`, { name, address }),
+  removeWebsite: (id) => send('DELETE', `websites/${id}`),
   powerCuts: () => get('ups/cuts'),
   connectSnmp: (device, address, community) => send('PUT', device, { address, community }),
   disconnectSnmp: (device) => send('DELETE', device),
@@ -170,10 +193,7 @@ export const liveSource: Source = {
   packetTotals: () => get('firewall/packets/totals'),
   firewallLog: (query, topic) => get(`firewall/log?topic=${topic}&${logPart(query)}`),
   powerGuest,
-  dockers: () => get('dockers'),
-  connectDocker: (code) => send('POST', 'dockers', { code }),
-  disconnectDocker: (id) => send('DELETE', `dockers/${id}`),
-  powerNasItem: ({ server, kind, name }, action) => send('POST', server === 0 ? 'nas/power' : `dockers/${server}/power`, { kind, name, action }),
+  powerNasItem: ({ server, kind, name }, action) => send('POST', `${nasPath(server)}/power`, { kind, name, action }),
   openConsole: (guest) => openSocket(`guests/${guest}/console`),
   control: (permission) => get(controlPath(permission)),
   enableControl: (permission, code) => send('PUT', controlPath(permission), { code }),

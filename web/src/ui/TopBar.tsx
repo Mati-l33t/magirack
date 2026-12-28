@@ -7,11 +7,12 @@ import { useRelease } from '../state/release'
 import { closeTimeline, openTimeline, useReplay } from '../state/replay'
 import { openBoard, openSettings, setWall } from '../state/route'
 import { useTelemetry } from '../state/telemetry'
-import { Brand } from './Brand'
+import { OwnBrand } from './Brand'
 import { DeviceNav } from './DeviceNav'
 import { FullScreenButton } from './FullScreenButton'
 import { HeatIcon, HistoryIcon, OverviewIcon, SettingsIcon } from './icons'
 import { KeepAwake } from './KeepAwake'
+import { openDeviceSettings } from './settings/connectionState'
 import { ThemeButton } from './ThemeButton'
 
 /** Tells whether the values on the page are fresh. */
@@ -33,13 +34,13 @@ function Freshness() {
 }
 
 export function TopBar() {
-  const { heat, toggleHeat, board, wall, selected, select, fullscreen, alerts } = useApp()
+  const { heat, toggleHeat, board, wall, selected, select, fullscreen, panel } = useApp()
   const looksBack = useReplay((state) => state.open)
   const ready = useTelemetry((state) => state.ready)
   const hasTemperatures = useTelemetry((state) => state.current.hosts.some(({ cpuTemperatures }) => cpuTemperatures.length > 0))
   const update = useRelease((state) => state.status?.available)
   const settingsLabel = update ? `Settings, MagiRack ${update.version} is available` : 'Settings'
-  const onRack = selected === null && board === null && !alerts
+  const onRack = selected === null && board === null && panel === null
   const fillsDisplay = wall && onRack
   const idle = useIdle(fillsDisplay)
   const bar = useRef<HTMLElement>(null)
@@ -57,7 +58,7 @@ export function TopBar() {
       <header ref={bar} className="topbar" data-idle={idle} data-solid={board !== null || (selected !== null && fullscreen)}>
         <div className="brand">
           <h1>
-            <Brand />
+            <OwnBrand />
           </h1>
           {isDemo && <span className="badge">Demo data</span>}
         </div>
@@ -66,7 +67,7 @@ export function TopBar() {
           <Freshness />
           <div className="tools" data-rack={onRack}>
             {onRack && <FullScreenButton />}
-            {ready && board === null && !alerts && (
+            {ready && board === null && panel === null && (
               <button
                 type="button"
                 className="icon-button"
@@ -100,7 +101,7 @@ export function TopBar() {
             className="icon-button"
             aria-label={settingsLabel}
             data-tip={settingsLabel}
-            onClick={() => openSettings(update ? 'about' : undefined)}
+            onClick={() => (update ? openSettings('about') : openDeviceSettings())}
           >
             <SettingsIcon />
             {update && <span className="dot" />}

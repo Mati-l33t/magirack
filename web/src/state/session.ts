@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { ApiError, readSession, send, startSession } from '../data/api'
 import { isDemo } from '../data/source'
+import type { Brand } from '../data/types'
 import { prefersReducedMotion } from './motion'
 
 /** How long the sign-in page takes to leave while the rack starts up. */
@@ -21,6 +22,9 @@ interface SessionState {
   phase: Phase
   /** MagiRack runs in a Docker container. */
   docker: boolean
+  /** Signed in with the password that can only look. */
+  viewOnly: boolean
+  brand: Brand
   busy: boolean
   error: string | null
   /** Characters in the password field, shown as lights on the rack. */
@@ -39,6 +43,10 @@ interface SessionState {
 
 export const isLocked = ({ phase }: Pick<SessionState, 'phase'>) => phase !== 'opening' && phase !== 'open'
 
+/** Hides what the view-only login may not use. The server refuses it as well. */
+export const useIsOwner = () => useSession((state) => !state.viewOnly)
+export const isOwner = () => !useSession.getState().viewOnly
+
 export const useSession = create<SessionState>((set, get) => {
   /** Kept until the code is right, because both are sent together. */
   let password = ''
@@ -48,6 +56,8 @@ export const useSession = create<SessionState>((set, get) => {
     set({ busy: true, error: null })
     try {
       await startSession(path, body)
+      const { viewOnly, brand } = await readSession()
+      set({ viewOnly, brand })
     } catch (error) {
       const { message, status, codeNeeded } = error as ApiError
       if (codeNeeded) {
@@ -66,6 +76,8 @@ export const useSession = create<SessionState>((set, get) => {
   return {
     phase: isDemo ? 'open' : 'checking',
     docker: false,
+    viewOnly: false,
+    brand: { name: '', logo: '' },
     busy: false,
     error: null,
     typed: 0,
@@ -73,8 +85,8 @@ export const useSession = create<SessionState>((set, get) => {
     check: async () => {
       if (isDemo) return
       try {
-        const { signedIn, setupNeeded, docker } = await readSession()
-        set({ docker, phase: signedIn ? 'open' : setupNeeded ? 'setup' : 'login' })
+        const { signedIn, setupNeeded, docker, viewOnly, brand } = await readSession()
+        set({ docker, viewOnly, brand, phase: signedIn ? 'open' : setupNeeded ? 'setup' : 'login' })
       } catch {
         set({ phase: 'unreachable' })
       }

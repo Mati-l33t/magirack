@@ -211,7 +211,7 @@ func deviceName(sample monitor.Sample, id string) string {
 			return cmp.Or(host.Sign, host.Name)
 		}
 	}
-	for _, server := range sample.Dockers {
+	for _, server := range slices.Concat(sample.NAS, sample.Dockers) {
 		if server.Source() == id {
 			return cmp.Or(server.Sign, server.Name)
 		}

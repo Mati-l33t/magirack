@@ -26,6 +26,11 @@ type Target struct {
 	Secret string `json:"secret"`
 	// Chat is only used by Telegram.
 	Chat string `json:"chat"`
+	// User, From and To are only used by email: the name that belongs to the
+	// secret, and the addresses of the sender and of the owner.
+	User string `json:"user,omitempty"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 	// Serious leaves out warnings.
 	Serious bool `json:"serious"`
 }
@@ -38,6 +43,10 @@ type service struct {
 	check func(ctx context.Context, sender *Sender, target *Target) error
 	// address and body make up a request with JSON.
 	request func(target Target, message Message) (address string, body any)
+	// send takes the place of the request for services that are not on the web.
+	send func(ctx context.Context, sender *Sender, target Target, message Message) error
+	// place tells where messages go when that is not the server in the address.
+	place func(target Target) string
 	// sign adds what proves where the request comes from.
 	sign func(target Target, header http.Header, body []byte, at time.Time)
 	// refusals explain answers that have a special meaning.
@@ -55,6 +64,7 @@ var (
 		"discord":  discord,
 		"telegram": telegramBot,
 		"gotify":   gotify,
+		"email":    email,
 	}
 )
 
@@ -173,12 +183,8 @@ var discord = service{
 		return err
 	},
 	request: func(target Target, message Message) (string, any) {
-		color := map[string]int{"failed": 0xe5484d, "warning": 0xffb020}[message.level()]
-		if color == 0 {
-			color = 0x35c27e
-		}
 		embed := map[string]any{
-			"title": message.title(), "description": message.text(), "color": color, "timestamp": message.At.UTC().Format(time.RFC3339),
+			"title": message.title(), "description": message.text(), "color": message.color(), "timestamp": message.At.UTC().Format(time.RFC3339),
 		}
 		if link := message.address(); link != "" {
 			embed["url"] = link
