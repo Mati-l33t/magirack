@@ -44,17 +44,17 @@ function Tag({ name, y }: { name: string; y: number }) {
   )
 }
 
-/** Names of the devices, each at the end of a line that starts at the rack. Without them, pointing at a device shows its name. */
+/** Names of the devices, each at the end of a line that starts at the rack. Without them or next to a page, pointing at a device shows its name. */
 export function Callouts() {
   const wanted = useApp((state) => state.signs)
   const hovered = useApp((state) => state.hovered)
-  const { locked, selected, closeUp } = useSelection()
+  const { locked, selected, beside, closeUp } = useSelection()
   const known = useTelemetry(({ ready, problem }) => ready || problem !== null)
   const drawn = useConsoleScreen((state) => state.ready)
   const { heights } = useRackPlan()
   const names = useNames()
   if (!drawn || !known || locked || closeUp) return null
-  if (wanted && selected === null) {
+  if (wanted && !beside) {
     return names.map(([id, name]) => <Callout key={id} id={id} name={name} y={heights[id] + sizeOf(id).height / 2} />)
   }
   return names

@@ -622,8 +622,16 @@ export interface PowerCut {
 }
 
 /** Connection to NUT as the settings page shows it. */
+/** Pictures of a watched page. Each one is the ID of an icon. */
+export interface WebsiteIcons {
+  /** The choice of the owner. */
+  icon?: string
+  /** What the page itself shows in a browser. */
+  siteIcon?: string
+}
+
 /** A page that MagiRack opens every minute. */
-export interface Website {
+export interface Website extends WebsiteIcons {
   id: number
   name: string
   /** Without its last part when that can have a secret. */
@@ -637,7 +645,7 @@ export interface Website {
 }
 
 /** A watched page as the owner entered it. */
-export interface SavedWebsite {
+export interface SavedWebsite extends WebsiteIcons {
   id: number
   name: string
   url: string

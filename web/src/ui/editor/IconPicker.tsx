@@ -1,19 +1,22 @@
 import { useDeferredValue, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { source } from '../../data/source'
 import { useRequest } from '../../state/useRequest'
 import { AppIcon } from '../AppIcon'
 import { SearchIcon, UploadIcon } from '../icons'
 
-export const IMAGE_TYPES = '.svg,.png,.webp,.jpg,.jpeg,.gif'
+export const IMAGE_TYPES = '.svg,.png,.webp,.jpg,.jpeg,.gif,.ico'
 
 interface IconPickerProps {
   /** Name to search for at first. */
   name: string
   selected: string
   onSelect: (icon: string) => void
+  /** More buttons next to the one for uploading. */
+  children?: ReactNode
 }
 
-export function IconPicker({ name, selected, onSelect }: IconPickerProps) {
+export function IconPicker({ name, selected, onSelect, children }: IconPickerProps) {
   const [query, setQuery] = useState(name)
   const search = useDeferredValue(query.trim())
   const { data, error } = useRequest(`icons ${search}`, () => source.searchIcons(search))
@@ -52,6 +55,7 @@ export function IconPicker({ name, selected, onSelect }: IconPickerProps) {
           Upload your own
         </button>
         <input ref={file} type="file" accept={IMAGE_TYPES} hidden onChange={(event) => upload(event.target.files?.[0])} />
+        {children}
       </div>
       {uploadError && <p className="problem">{uploadError}</p>}
       {data && data.length > 0 && (

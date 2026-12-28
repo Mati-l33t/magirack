@@ -1,4 +1,4 @@
-import type { App, Telemetry } from '../data/types'
+import type { App, Telemetry, WebsiteIcons } from '../data/types'
 
 const originOf = (address: string) => (URL.canParse(address) ? new URL(address).origin : null)
 
@@ -16,3 +16,7 @@ export function appsOf({ hosts, nasServers, dockers }: Telemetry): App[] {
 
 /** Both lead to the same server. */
 export const isSameSite = (a: string, b: string) => originOf(a) !== null && originOf(a) === originOf(b)
+
+/** What the owner chose, else the icon of their link to the same server, else the one of the page. */
+export const iconOf = ({ icon, siteIcon }: WebsiteIcons, address: string, apps: App[]) =>
+  icon || apps.find((app) => app.icon && isSameSite(app.url, address))?.icon || siteIcon || ''

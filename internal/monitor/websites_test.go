@@ -86,8 +86,12 @@ func TestWatchingWebsites(t *testing.T) {
 	}
 	wait("the first answer", func() bool { return state().Delay != nil })
 
-	// One that stays the same is not checked again.
+	// One that stays the same is not checked again, also with another icon.
+	site.Icons = websites.Icons{SiteIcon: "cloud"}
 	service.SetWebsites([]websites.Site{site, {ID: 2, Name: "Other", URL: server.URL}})
+	if got := state(); got.SiteIcon != "cloud" || got.Delay == nil {
+		t.Errorf("with an icon: %+v", got)
+	}
 	wait("the second website", func() bool { return asked.Load() == 2 })
 	if state().Delay == nil {
 		t.Error("the first website started again")

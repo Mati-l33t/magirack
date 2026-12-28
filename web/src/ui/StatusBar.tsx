@@ -57,14 +57,15 @@ export function StatusBar() {
   const { heat, toggleHeat, selected, board, panel } = useApp()
   const covered = useApp(coversRack)
   const { left, bottom, timeline } = useFrameSize()
-  const welcomes = Boolean(problem?.setup) && !selected
+  const beside = selected !== null || panel !== null
+  const welcomes = Boolean(problem?.setup) && !beside
   const hasTemperatures = opened !== null && opened.cpuTemperatures.length > 0
 
   if (board) return null
   return (
     <footer
       className="statusbar"
-      data-page={selected !== null || panel !== null}
+      data-page={beside}
       data-fullscreen={covered}
       style={{ '--covered-left': `${left}px`, '--covered-bottom': `${welcomes ? 0 : bottom + timeline}px` } as CSSProperties}
     >
@@ -88,7 +89,7 @@ export function StatusBar() {
           {problem.title} since {moment(problem.since)}
         </p>
       )}
-      {!selected && <UpdateNotice />}
+      {!beside && <UpdateNotice />}
     </footer>
   )
 }

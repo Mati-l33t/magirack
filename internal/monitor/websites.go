@@ -34,6 +34,7 @@ type Website struct {
 	// Delay is how many milliseconds it took to answer, or nil before the first check.
 	Delay       *float64            `json:"delay"`
 	Certificate *WebsiteCertificate `json:"certificate"`
+	websites.Icons
 }
 
 // WebsiteCertificate tells whether browsers will accept a website.
@@ -49,12 +50,15 @@ func (w Website) source() string {
 }
 
 type websiteWatcher struct {
+	// site has no icons, because they can change while it is watched.
 	site websites.Site
+	// icons needs the lock of the service.
+	icons websites.Icons
 	follower[Website]
 }
 
 func newWebsiteWatcher(site websites.Site, log *slog.Logger) *websiteWatcher {
-	watcher := &websiteWatcher{site, follower[Website]{
+	watcher := &websiteWatcher{site: site, follower: follower[Website]{
 		name: "the website " + site.Name, log: log, describe: websites.Reason,
 		problem: func(website *Website) **Problem { return &website.Problem },
 	}}
@@ -128,8 +132,10 @@ func (s *Service) SetWebsites(sites []websites.Site) {
 	s.mu.Lock()
 	before := s.websites
 	s.mu.Unlock()
-	watchers := []*websiteWatcher{}
+	watchers, icons := []*websiteWatcher{}, []websites.Icons{}
 	for _, site := range sites {
+		icons = append(icons, site.Icons)
+		site.Icons = websites.Icons{}
 		index := slices.IndexFunc(before, func(watcher *websiteWatcher) bool { return watcher.site == site })
 		if index >= 0 {
 			watchers = append(watchers, before[index])
@@ -138,6 +144,9 @@ func (s *Service) SetWebsites(sites []websites.Site) {
 		}
 	}
 	s.mu.Lock()
+	for index, watcher := range watchers {
+		watcher.icons = icons[index]
+	}
 	s.websites = watchers
 	s.mu.Unlock()
 	for _, watcher := range before {
@@ -162,8 +171,10 @@ func (s *Service) HasNewCertificate(id int) bool {
 func (s *Service) currentWebsites() []Website {
 	list := []Website{}
 	for _, watcher := range s.websites {
-		if website := watcher.current(); website != nil {
-			list = append(list, *website)
+		if latest := watcher.current(); latest != nil {
+			website := *latest
+			website.Icons = watcher.icons
+			list = append(list, website)
 		}
 	}
 	return list

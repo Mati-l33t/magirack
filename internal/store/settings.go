@@ -61,6 +61,9 @@ func (s *Store) SaveSigns(signs Signs) error {
 
 const brandSetting = "brand"
 
+// WebsitesSetting is where the websites to watch are.
+const WebsitesSetting = "websites"
+
 // Brand is what the owner wants to see at the top of the page instead of the
 // name and logo of MagiRack. Empty parts leave the choice to the browser.
 type Brand struct {
@@ -108,6 +111,8 @@ func (s *Store) DeleteUnusedIcons(olderThan time.Duration) error {
 		), json_each(profile, '$.apps') AS app WHERE app.value ->> 'icon' IS NOT NULL
 		UNION SELECT profile ->> 'icon' FROM nas_profiles WHERE profile ->> 'icon' IS NOT NULL
 		UNION SELECT value ->> 'logo' FROM settings WHERE key = ? AND value ->> 'logo' IS NOT NULL
-	)`, time.Now().Add(-olderThan).Unix(), brandSetting)
+		UNION SELECT icon.value FROM settings, json_each(settings.value, '$.sites') AS site, json_each(site.value) AS icon
+			WHERE settings.key = ? AND icon.key IN ('icon', 'siteIcon') AND icon.value IS NOT NULL
+	)`, time.Now().Add(-olderThan).Unix(), brandSetting, WebsitesSetting)
 	return err
 }

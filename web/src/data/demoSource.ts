@@ -251,7 +251,7 @@ export const demoSource: Source = {
   ups: refuse,
   connectUps: refuse,
   disconnectUps: refuse,
-  websites: async () => sampleDemo(now()).websites.map(({ id, name, address }) => ({ id, name, url: address })),
+  websites: async () => sampleDemo(now()).websites.map(({ id, name, address, icon }) => ({ id, name, url: address, icon })),
   addWebsite: refuse,
   changeWebsite: refuse,
   removeWebsite: refuse,

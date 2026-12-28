@@ -40,7 +40,7 @@ const (
 
 var (
 	ErrUnknown     = errors.New("there is no such icon")
-	ErrUnsupported = errors.New("use a PNG, JPEG, WebP, GIF or SVG image")
+	ErrUnsupported = errors.New("use a PNG, JPEG, WebP, GIF, SVG or ICO image")
 	ErrUnavailable = errors.New("the icon collection cannot be reached")
 )
 
@@ -266,7 +266,7 @@ func (l *Library) Upload(content []byte) (string, error) {
 // identify looks at the content only, because names and headers can be wrong.
 func identify(content []byte) (string, error) {
 	switch mediaType := http.DetectContentType(content); mediaType {
-	case "image/png", "image/jpeg", "image/webp", "image/gif":
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon":
 		return mediaType, nil
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(content))

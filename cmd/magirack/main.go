@@ -194,6 +194,7 @@ func serve(settings config.Config) error {
 	if err := app.LoadProxies(); err != nil {
 		return err
 	}
+	go app.KeepWebsiteIcons(ctx)
 	log.Info("listening", "address", settings.Listen)
 	return server.Listen(ctx, settings.Listen, app.Handler())
 }

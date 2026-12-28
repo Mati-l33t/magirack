@@ -72,3 +72,71 @@ func TestWebsites(t *testing.T) {
 		t.Errorf("after a restart: %+v, %v", saved, err)
 	}
 }
+
+func TestWebsiteIcons(t *testing.T) {
+	const drawing, other = "<svg xmlns='http://www.w3.org/2000/svg'/>", "<svg xmlns='http://www.w3.org/2000/svg' width='1'/>"
+	shown := drawing
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/favicon.ico" {
+			w.Write([]byte(shown))
+		}
+	}))
+	defer page.Close()
+	app := newApp(t)
+	defer app.monitor.Close()
+	app.setUp()
+	site := func() websites.Site {
+		t.Helper()
+		saved, err := SavedWebsites(app.store)
+		if err != nil || len(saved) != 1 {
+			t.Fatalf("%+v, %v", saved, err)
+		}
+		return saved[0]
+	}
+	form := func(address, icon string) string {
+		text, _ := json.Marshal(map[string]string{"name": "Cloud", "address": address, "icon": icon})
+		return string(text)
+	}
+	content := func(id string) string { return app.send("GET", "/api/icons/"+id, "").Body.String() }
+
+	app.expect(http.StatusNoContent, app.send("POST", "/api/websites", form(page.URL, "")))
+	first := site()
+	if first.Icon != "" || content(first.SiteIcon) != drawing {
+		t.Errorf("after adding it: %+v", first)
+	}
+
+	// The website shows another one from now on.
+	shown = other
+	if err := app.server.renewWebsiteIcons(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	second := site()
+	if second.SiteIcon == first.SiteIcon || content(second.SiteIcon) != other {
+		t.Errorf("a day later: %+v", second)
+	}
+	shown = "nothing"
+	if err := app.server.renewWebsiteIcons(t.Context()); err != nil || site() != second {
+		t.Errorf("without an icon: %+v, %v", site(), err)
+	}
+
+	response := app.send("POST", "/api/icons", "<svg xmlns='http://www.w3.org/2000/svg' height='1'/>")
+	app.expect(http.StatusOK, response)
+	var own struct{ ID string }
+	if err := json.Unmarshal(response.Body.Bytes(), &own); err != nil {
+		t.Fatal(err)
+	}
+	app.expect(http.StatusNotFound, app.send("PUT", "/api/websites/1", form(page.URL, "upload-missing")))
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/websites/1", form(page.URL, own.ID)))
+	if got := site(); got.Icon != own.ID || got.SiteIcon != second.SiteIcon {
+		t.Errorf("with an own icon: %+v", got)
+	}
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/websites/1", form(page.URL, "")))
+	if site() != second {
+		t.Errorf("without the own icon: %+v", site())
+	}
+	// The icon of the page before does not stay with another address.
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/websites/1", form(page.URL+"/other", "")))
+	if got := site(); got.SiteIcon != "" {
+		t.Errorf("at another address: %+v", got)
+	}
+}

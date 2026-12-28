@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -15,11 +17,11 @@ import (
 )
 
 const (
-	websitesSetting   = "websites"
-	mostWebsites      = 50
-	longestWebsite    = 40
-	unknownWebsite    = "this website is not watched any more"
-	websiteNameTooBig = "the name can have up to 40 characters"
+	mostWebsites        = 50
+	longestWebsite      = 40
+	websiteIconInterval = 24 * time.Hour
+	unknownWebsite      = "this website is not watched any more"
+	websiteNameTooBig   = "the name can have up to 40 characters"
 )
 
 type savedWebsites struct {
@@ -32,7 +34,7 @@ type savedWebsites struct {
 // SavedWebsites returns the websites to watch.
 func SavedWebsites(database *store.Store) ([]websites.Site, error) {
 	var saved savedWebsites
-	_, err := database.Setting(websitesSetting, &saved)
+	_, err := database.Setting(store.WebsitesSetting, &saved)
 	return saved.Sites, err
 }
 
@@ -105,7 +107,8 @@ func indexOfWebsite(sites []websites.Site, r *http.Request) int {
 // readWebsite checks a new address once, so that a typing error does not look
 // like a website that is down.
 func (s *Server) readWebsite(w http.ResponseWriter, r *http.Request, before websites.Site) (site websites.Site, ok bool) {
-	var form struct{ Name, Address string }
+	// Without an icon, MagiRack uses the one of the website.
+	var form struct{ Name, Address, Icon string }
 	if !s.readForm(w, r, &form) {
 		return site, false
 	}
@@ -128,6 +131,7 @@ func (s *Server) readWebsite(w http.ResponseWriter, r *http.Request, before webs
 			return site, false
 		}
 		site.URL, site.OwnCertificate = found, answer.Certificate != nil && !answer.Certificate.Trusted
+		site.SiteIcon = ""
 	} else if s.Monitor.HasNewCertificate(site.ID) {
 		// Saving it again is how the owner accepts a certificate of their own.
 		site.OwnCertificate = true
@@ -135,7 +139,72 @@ func (s *Server) readWebsite(w http.ResponseWriter, r *http.Request, before webs
 	if site.Name == "" {
 		site.Name = usualName(site.URL)
 	}
+	if form.Icon != "" {
+		if err := s.Icons.Keep(r.Context(), []string{form.Icon}); err != nil {
+			s.iconError(w, err)
+			return site, false
+		}
+	}
+	site.Icon = form.Icon
+	if site.Icon == "" && site.SiteIcon == "" {
+		site.SiteIcon = s.findWebsiteIcon(r.Context(), site)
+	}
 	return site, true
+}
+
+// findWebsiteIcon returns an empty ID when the website has no icon.
+func (s *Server) findWebsiteIcon(ctx context.Context, site websites.Site) string {
+	id, err := websites.Icon(ctx, site.URL, s.Icons.Upload)
+	if err != nil {
+		s.Log.Info("a website has no icon to show", "website", site.Name, "reason", err)
+	}
+	return id
+}
+
+// KeepWebsiteIcons gets the icons that the websites have now, at the start and
+// then once a day.
+func (s *Server) KeepWebsiteIcons(ctx context.Context) {
+	for {
+		if err := s.renewWebsiteIcons(ctx); err != nil {
+			s.Log.Warn("looking for the icons of the websites", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(websiteIconInterval):
+		}
+	}
+}
+
+func (s *Server) renewWebsiteIcons(ctx context.Context) error {
+	sites, err := SavedWebsites(s.Store)
+	if err != nil {
+		return err
+	}
+	changed := map[websites.Site]string{}
+	for _, site := range sites {
+		if site.Icon != "" || ctx.Err() != nil {
+			continue
+		}
+		// One that cannot be found now is probably still the same.
+		if id := s.findWebsiteIcon(ctx, site); id != "" && id != site.SiteIcon {
+			changed[site] = id
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	_, _, err = s.saveWebsites(func(saved *savedWebsites) (int, string) {
+		for index, site := range saved.Sites {
+			// The owner can have changed it in the meantime.
+			if id, ok := changed[site]; ok {
+				saved.Sites[index].SiteIcon = id
+			}
+		}
+		return 0, ""
+	})
+	s.cleanIcons()
+	return err
 }
 
 // usualName is the host, or as much of it as fits.
@@ -160,24 +229,34 @@ func explainWebsite(err error) string {
 	}
 }
 
-// updateWebsites saves a change and passes it on. The change can refuse with a
-// status and an explanation.
+// updateWebsites saves a change and answers the request.
 func (s *Server) updateWebsites(w http.ResponseWriter, change func(*savedWebsites) (status int, problem string)) {
+	switch status, problem, err := s.saveWebsites(change); {
+	case err != nil:
+		s.internalError(w, err)
+	case problem != "":
+		s.reply(w, status, failure{problem})
+	default:
+		s.cleanIcons()
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// saveWebsites saves a change and passes it on. The change can refuse with a
+// status and an explanation.
+func (s *Server) saveWebsites(change func(*savedWebsites) (status int, problem string)) (status int, problem string, err error) {
 	s.websiteMu.Lock()
 	defer s.websiteMu.Unlock()
 	var saved savedWebsites
-	if _, err := s.Store.Setting(websitesSetting, &saved); err != nil {
-		s.internalError(w, err)
-		return
+	if _, err := s.Store.Setting(store.WebsitesSetting, &saved); err != nil {
+		return 0, "", err
 	}
 	if status, problem := change(&saved); problem != "" {
-		s.reply(w, status, failure{problem})
-		return
+		return status, problem, nil
 	}
-	if err := s.Store.SaveSetting(websitesSetting, saved); err != nil {
-		s.internalError(w, err)
-		return
+	if err := s.Store.SaveSetting(store.WebsitesSetting, saved); err != nil {
+		return 0, "", err
 	}
 	s.Monitor.SetWebsites(saved.Sites)
-	w.WriteHeader(http.StatusNoContent)
+	return 0, "", nil
 }

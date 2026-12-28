@@ -144,9 +144,9 @@ export interface Source {
   connectUps: (address: string, name: string) => Promise<void>
   disconnectUps: () => Promise<void>
   websites: () => Promise<SavedWebsite[]>
-  /** Opens the page once and refuses it when that fails. An empty name stands for the address. */
-  addWebsite: (name: string, address: string) => Promise<void>
-  changeWebsite: (id: number, name: string, address: string) => Promise<void>
+  /** Opens the page once and refuses it when that fails. An empty name stands for the address, an empty icon for that of the page. */
+  addWebsite: (name: string, address: string, icon: string) => Promise<void>
+  changeWebsite: (id: number, name: string, address: string, icon: string) => Promise<void>
   removeWebsite: (id: number) => Promise<void>
   /** The newest first. */
   powerCuts: () => Promise<PowerCut[]>

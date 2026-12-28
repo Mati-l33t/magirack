@@ -130,7 +130,7 @@ docker compose pull && docker compose up -d
 - MagiRack only reads until you turn on control or the console. Both need two-factor login and use keys of their own.
 - Your password is stored as an Argon2id hash. Saved API tokens and SSH keys never go back to the browser.
 - The service runs as its own user without special rights.
-- There is no telemetry. MagiRack connects to your devices, to GitHub to look for new versions, to the registries of your Docker images, to jsDelivr for the icons of your apps, and to the message service or mail server you choose. The searches for new versions can be turned off.
+- There is no telemetry. MagiRack connects to your devices, to GitHub to look for new versions, to the registries of your Docker images, to the websites that you watch, to jsDelivr for the icons of your apps, and to the message service or mail server you choose. The searches for new versions can be turned off.
 
 A VPN is the safest way to reach MagiRack from outside. You can also open it to the internet at your own risk: put it behind a reverse proxy with HTTPS, turn on two-factor login and install updates soon. Please report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 

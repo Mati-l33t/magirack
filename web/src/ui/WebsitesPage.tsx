@@ -6,7 +6,7 @@ import { useApp } from '../state/app'
 import { useTelemetry } from '../state/telemetry'
 import { useNow } from '../state/useNow'
 import { useRequest } from '../state/useRequest'
-import { appsOf, isSameSite } from '../state/websites'
+import { appsOf, iconOf } from '../state/websites'
 import { AppIcon } from './AppIcon'
 import { availability, date, milliseconds, moment, span, weekday } from './format'
 import { ExternalIcon, GlobeIcon } from './icons'
@@ -66,7 +66,7 @@ function certificateText({ ends, trusted }: NonNullable<Website['certificate']>,
 }
 
 function WebsiteCard({ website, period }: { website: Website; period: Period }) {
-  const icon = useTelemetry(({ current }) => appsOf(current).find(({ url }) => isSameSite(url, website.address))?.icon ?? '')
+  const icon = useTelemetry(({ current }) => iconOf(website, website.address, appsOf(current)))
   const now = useNow()
   const { name, address, problem, delay, certificate } = website
   return (

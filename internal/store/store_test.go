@@ -141,7 +141,11 @@ func TestNASProfiles(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(profiles, map[NASItem]Profile{item: profile, elsewhere: another}) {
 		t.Errorf("got %+v, %v", profiles, err)
 	}
-	for _, id := range []string{"own", "linked", "unused"} {
+	sites := map[string]any{"sites": []map[string]any{{"id": 1, "icon": "chosen"}, {"id": 2, "siteIcon": "found"}, {"id": 3, "name": "unused"}}}
+	if err := database.SaveSetting(WebsitesSetting, sites); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"own", "linked", "chosen", "found", "unused"} {
 		if err := database.SaveIcon(id, Icon{MediaType: "image/png", Content: []byte{1}}); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +153,7 @@ func TestNASProfiles(t *testing.T) {
 	if err := database.DeleteUnusedIcons(-time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]bool{"own": true, "linked": true, "unused": false} {
+	for id, want := range map[string]bool{"own": true, "linked": true, "chosen": true, "found": true, "unused": false} {
 		if icon, err := database.Icon(id); err != nil || (icon != nil) != want {
 			t.Errorf("icon %s: %v, %v", id, icon, err)
 		}

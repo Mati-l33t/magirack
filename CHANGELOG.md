@@ -2,6 +2,12 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.3.1
+
+- **Icons for websites:** MagiRack shows the icon of each page that it watches, also of those that you have already added. Click the icon in the settings to choose one of more than 3,000 app icons, or upload your own.
+- Icons can also be uploaded as ICO files.
+- The names next to the rack no longer show behind the pages for websites and alerts. The welcome card and the note about an update are hidden there too, like on all other pages.
+
 ## 0.3.0
 
 - **Logs of Docker containers** on Docker servers and on a NAS with OpenMediaVault, Debian or Ubuntu, with a search and a filter for warnings and errors. The settings offer the newer program that this needs on the server.

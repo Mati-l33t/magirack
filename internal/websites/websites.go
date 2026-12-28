@@ -37,6 +37,15 @@ type Site struct {
 	// OwnCertificate is true when nobody known had signed the certificate from
 	// the beginning. Then only its end matters.
 	OwnCertificate bool `json:"ownCertificate"`
+	Icons
+}
+
+// Icons are the IDs of the pictures of a website.
+type Icons struct {
+	// Icon is the choice of the owner, or empty.
+	Icon string `json:"icon,omitempty"`
+	// SiteIcon is what the website itself shows in a browser, or empty.
+	SiteIcon string `json:"siteIcon,omitempty"`
 }
 
 // Shown returns the address without the part behind it that can have a secret.
@@ -101,28 +110,13 @@ func Check(ctx context.Context, address string) (Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var seen certificates
-	client := http.Client{
-		Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial, DialTLSContext: seen.dial},
-		CheckRedirect: func(_ *http.Request, before []*http.Request) error {
-			if len(before) > mostRedirects {
-				return errRedirects
-			}
-			return nil
-		},
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	page, err := url.Parse(address)
 	if err != nil {
 		return Answer{}, ErrAddress
 	}
-	request.Header.Set("User-Agent", "MagiRack")
 	started := time.Now()
-	response, err := client.Do(request)
+	response, err := get(ctx, newClient(dial, &seen), page)
 	if err != nil {
-		// The error around it has the whole address, which can have a secret.
-		var outer *url.Error
-		if errors.As(err, &outer) {
-			err = outer.Err
-		}
 		return Answer{}, err
 	}
 	response.Body.Close()
@@ -130,6 +124,40 @@ func Check(ctx context.Context, address string) (Answer, error) {
 		return Answer{}, StatusError(response.StatusCode)
 	}
 	return Answer{Delay: time.Since(started), Certificate: seen.first()}, nil
+}
+
+type dialer func(ctx context.Context, network, address string) (net.Conn, error)
+
+func newClient(dial dialer, seen *certificates) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial, DialTLSContext: seen.dialer(dial)},
+		CheckRedirect: func(next *http.Request, before []*http.Request) error {
+			// The address before can have a secret.
+			next.Header.Del("Referer")
+			if len(before) > mostRedirects {
+				return errRedirects
+			}
+			return nil
+		},
+	}
+}
+
+func get(ctx context.Context, client *http.Client, address *url.URL) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), nil)
+	if err != nil {
+		return nil, ErrAddress
+	}
+	request.Header.Set("User-Agent", "MagiRack")
+	response, err := client.Do(request)
+	if err != nil {
+		// The error around it has the whole address, which can have a secret.
+		var outer *url.Error
+		if errors.As(err, &outer) {
+			err = outer.Err
+		}
+		return nil, err
+	}
+	return response, nil
 }
 
 // isFailure tells whether a status means that the website is broken. A website
@@ -170,11 +198,15 @@ func (c *certificates) first() *Certificate {
 // with the domain of the network behind it, and a typing error could lead to
 // another website that answers for every name.
 func dial(ctx context.Context, network, address string) (net.Conn, error) {
+	return dialWith(ctx, new(net.Dialer), network, address)
+}
+
+func dialWith(ctx context.Context, dialer *net.Dialer, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
-	return new(net.Dialer).DialContext(ctx, network, net.JoinHostPort(complete(host), port))
+	return dialer.DialContext(ctx, network, net.JoinHostPort(complete(host), port))
 }
 
 func complete(host string) string {
@@ -184,26 +216,28 @@ func complete(host string) string {
 	return host + "."
 }
 
-// dial accepts every certificate, because judging it is the purpose. The check
-// sends nothing that has to stay secret.
-func (c *certificates) dial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
+// dialer accepts every certificate, because judging it is the purpose. The
+// check sends nothing that has to stay secret.
+func (c *certificates) dialer(dial dialer) dialer {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		plain, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		conn := tls.Client(plain, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+		if err := conn.HandshakeContext(ctx); err != nil {
+			plain.Close()
+			return nil, handshakeError{err}
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.list = append(c.list, judge(conn.ConnectionState().PeerCertificates, host))
+		return conn, nil
 	}
-	plain, err := dial(ctx, network, address)
-	if err != nil {
-		return nil, err
-	}
-	conn := tls.Client(plain, &tls.Config{ServerName: host, InsecureSkipVerify: true})
-	if err := conn.HandshakeContext(ctx); err != nil {
-		plain.Close()
-		return nil, handshakeError{err}
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.list = append(c.list, judge(conn.ConnectionState().PeerCertificates, host))
-	return conn, nil
 }
 
 type handshakeError struct{ error }
