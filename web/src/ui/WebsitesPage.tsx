@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { source } from '../data/source'
-import type { RecordedPoint, Website } from '../data/types'
+import type { Website } from '../data/types'
 import { useApp } from '../state/app'
 import { useTelemetry } from '../state/telemetry'
 import { useNow } from '../state/useNow'
 import { useRequest } from '../state/useRequest'
-import { appsOf, iconOf } from '../state/websites'
+import { barsOf, iconOf, linksOf, shareOf } from '../state/websites'
 import { AppIcon } from './AppIcon'
 import { availability, date, milliseconds, moment, span, weekday } from './format'
 import { ExternalIcon, GlobeIcon } from './icons'
@@ -23,32 +23,19 @@ const PERIODS = [
 ] as const
 type Period = (typeof PERIODS)[number]
 
-const mean = (values: number[]) => (values.length === 0 ? null : values.reduce((total, value) => total + value, 0) / values.length)
-
-/** Splits the recording into bars. One without any data is null. */
-function barsOf(points: RecordedPoint[], { days, bars }: Period, now: number) {
-  const step = (days * DAY) / bars
-  const first = now - days * DAY
-  const values = Array.from({ length: bars }, (): number[] => [])
-  for (const { time, up } of points) {
-    if (up !== undefined) values[Math.floor((time - first) / step)]?.push(up)
-  }
-  return values.map((list, index) => ({ start: first + index * step, up: mean(list) }))
-}
-
 /** How long the page worked, as one bar for each part of the period. */
 function Uptime({ website, period }: { website: Website; period: Period }) {
   const { data, error } = useRequest(`uptime ${website.id} ${period.id}`, () => source.recorded(`website/${website.id}`, period.id), REFRESH_SECONDS)
   const now = Math.floor(useNow() / REFRESH_SECONDS) * REFRESH_SECONDS
   const points = data ?? []
-  const share = mean(points.flatMap(({ up }) => up ?? []))
+  const share = shareOf(points)
   const begin = points.find(({ up }) => up !== undefined)?.time ?? now
   const isShort = now - begin < period.days * DAY * 0.85
   const text = share === null ? (data ? 'Nothing recorded yet' : 'Loading') : `Up ${availability(share)} ${isShort ? `since ${moment(begin)}` : period.text}`
   return (
     <div className="uptime">
       <div role="img" aria-label={text} style={{ '--bars': period.bars } as CSSProperties}>
-        {barsOf(points, period, now).map(({ start, up }, index) => (
+        {barsOf(points, now - period.days * DAY, now, period.bars).map(({ start, up }, index) => (
           <span key={index} data-tip={`${weekday(start)}: ${up === null ? 'nothing recorded' : up === 1 ? 'no problem' : `up ${availability(up)}`}`}>
             <i data-known={up !== null} style={{ '--down': up === null ? 0 : 1 - up } as CSSProperties} data-down={up !== null && up < 1} />
           </span>
@@ -66,7 +53,7 @@ function certificateText({ ends, trusted }: NonNullable<Website['certificate']>,
 }
 
 function WebsiteCard({ website, period }: { website: Website; period: Period }) {
-  const icon = useTelemetry(({ current }) => iconOf(website, website.address, appsOf(current)))
+  const icon = useTelemetry(({ current }) => iconOf(website, website.address, linksOf(current)))
   const now = useNow()
   const { name, address, problem, delay, certificate } = website
   return (

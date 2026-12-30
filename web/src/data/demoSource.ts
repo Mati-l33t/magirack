@@ -195,7 +195,7 @@ export const demoSource: Source = {
     return Array.from({ length: HISTORY_POINTS }, (_, index) => end - (HISTORY_POINTS - 1 - index) * step)
       .filter((time) => time > end - RECORDING.days * 86_400)
       // Uneven times keep the waves of the demo from looking like a straight line.
-      .map((time, index) => ({ ...recordedValues(sampleDemo(time - ((index * 37) % 89)), device), time }))
+      .map((time, index) => ({ ...recordedValues(sampleDemo(time - ((index * 37) % 89)), device), time, recorded: step }))
   },
   historySize: async () => ({ since: now() - RECORDING.days * 86_400, bytes: RECORDING.bytes }),
   pastAlerts: async (from, to) => demoPastAlerts(from, to),

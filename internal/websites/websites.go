@@ -107,6 +107,10 @@ func Find(ctx context.Context, addresses []string) (found string, answer Answer,
 
 // Check opens a website like a browser does for the first time.
 func Check(ctx context.Context, address string) (Answer, error) {
+	return check(ctx, address, (&border{}).dial)
+}
+
+func check(ctx context.Context, address string, dial dialer) (Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var seen certificates
@@ -116,6 +120,10 @@ func Check(ctx context.Context, address string) (Answer, error) {
 	}
 	started := time.Now()
 	response, err := get(ctx, newClient(dial, &seen), page)
+	if errors.Is(err, errInside) {
+		// The website works. What it leads to at home stays closed for it.
+		return Answer{Delay: time.Since(started), Certificate: seen.first()}, nil
+	}
 	if err != nil {
 		return Answer{}, err
 	}

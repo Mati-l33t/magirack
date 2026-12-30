@@ -49,7 +49,10 @@ export function ViewLoginSettings() {
       </Setting>
       {open && (
         <div className="stack">
-          <p>Whoever signs in with it does not need a code from a phone, also when two-factor login is on.</p>
+          <p>
+            Whoever signs in with it does not need a code from a phone, also when two-factor login is on. They can also open the links that you have added to
+            your apps, so there should be no password or key in them.
+          </p>
           <form className="connect-form connect-fields" onSubmit={save}>
             <input type="text" name="username" autoComplete="username" value="viewer" readOnly hidden />
             <label className="field">

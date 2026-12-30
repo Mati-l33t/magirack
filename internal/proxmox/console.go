@@ -48,7 +48,11 @@ func NewConsoles(connection Connection, token Token) (*Consoles, error) {
 	}
 	transport.Protocols = new(http.Protocols)
 	transport.Protocols.SetHTTP1(true)
-	return &Consoles{client, &http.Client{Transport: transport}}, nil
+	return &Consoles{client, &http.Client{
+		Transport: transport,
+		// Another address must not get the token.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
 }
 
 // Test checks the permissions of the token without opening anything.

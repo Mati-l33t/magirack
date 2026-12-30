@@ -106,6 +106,7 @@ async function load() {
 }
 
 function begin(span: Span, end: number, moment: number | null) {
+  clearInterval(timer)
   const frames = emptyFrames(span, end)
   const position = moment === null ? frames.length : frames.findLastIndex(({ start }) => start <= moment)
   useReplay.setState({ open: true, span, frames, position: Math.max(0, position), playing: false })

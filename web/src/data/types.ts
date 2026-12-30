@@ -780,8 +780,11 @@ export interface AlertSettings {
   rules: AlertRules
 }
 
-/** Recorded averages of a device. Values that were not known are left out. */
-export type RecordedPoint = { time: number } & Partial<Record<string, number>>
+/**
+ * Recorded averages of a device. Values that were not known are left out. `recorded` is for how many seconds of the period
+ * there are values.
+ */
+export type RecordedPoint = { time: number; recorded: number } & Partial<Record<string, number>>
 
 export interface HistorySize {
   /** When the recording started, or zero. */

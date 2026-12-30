@@ -2,6 +2,16 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.3.2
+
+- **Safer against devices and websites that were broken into:** a website that MagiRack watches can no longer lead it to a device in your home network. An icon can no longer be so large or complicated that it stops your browser. A NAS or server cannot fill the memory of MagiRack with a huge answer, and the console does not send its key to another address.
+- **Website uptime** is right from the first minutes on. A period that had only just begun counted as much as a whole one, so a short outage could look much longer than it was.
+- The timeline stops playing when you choose another length. It went on although the button said it was paused.
+- Starting MagiRack again no longer changes an average from two days ago in the history.
+- A slow answer no longer replaces newer data on a page.
+- The icon of a website no longer depends on the order of your app links to the same server.
+- Uptime is no longer rounded down by 0.1% too much in rare cases.
+
 ## 0.3.1
 
 - **Icons for websites:** MagiRack shows the icon of each page that it watches, also of those that you have already added. Click the icon in the settings to choose one of more than 3,000 app icons, or upload your own.

@@ -159,3 +159,23 @@ func TestFind(t *testing.T) {
 		t.Errorf("closed: %v", err)
 	}
 }
+
+func TestCheckStopsAtTheBorder(t *testing.T) {
+	opened := []string{}
+	website := secured(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		opened = append(opened, r.URL.Path)
+		http.Redirect(w, r, "/device", http.StatusFound)
+	}), time.Now().Add(time.Hour))
+	first := true
+	answer, err := check(t.Context(), website.URL, func(ctx context.Context, network, address string) (net.Conn, error) {
+		if !first {
+			return nil, &net.OpError{Op: "dial", Err: errInside}
+		}
+		first = false
+		return dial(ctx, network, address)
+	})
+	// Another website can only send MagiRack there, so the first one works.
+	if err != nil || answer.Certificate == nil || !slices.Equal(opened, []string{"/"}) {
+		t.Errorf("%+v, %v, opened %q", answer, err, opened)
+	}
+}

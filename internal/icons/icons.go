@@ -263,11 +263,12 @@ func (l *Library) Upload(content []byte) (string, error) {
 	return id, l.store.SaveIcon(id, store.Icon{MediaType: mediaType, Content: content})
 }
 
-// identify looks at the content only, because names and headers can be wrong.
+// identify looks at the content only, because names and headers can be wrong. It
+// refuses images that could stop a browser.
 func identify(content []byte) (string, error) {
 	switch mediaType := http.DetectContentType(content); mediaType {
 	case "image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon":
-		return mediaType, nil
+		return mediaType, weighPicture(content)
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(content))
 	for {
@@ -277,7 +278,7 @@ func identify(content []byte) (string, error) {
 		}
 		if element, ok := token.(xml.StartElement); ok {
 			if element.Name.Local == "svg" {
-				return "image/svg+xml", nil
+				return "image/svg+xml", weighDrawing(content)
 			}
 			return "", ErrUnsupported
 		}

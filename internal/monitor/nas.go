@@ -290,6 +290,7 @@ func (w *nasWatcher) watch(ctx context.Context) error {
 	var background sync.WaitGroup
 	defer background.Wait()
 	return w.device.Client.Watch(ctx, func(address string, report nas.Report) {
+		report.Limit()
 		nas := convert(address, report, w.knownIcons())
 		if w.logbook != nil {
 			nas.Crashed = w.logbook.Receive(w.device.ID, report)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Mati-l33t/magirack/internal/bounds"
 	"github.com/Mati-l33t/magirack/internal/certificate"
 	"github.com/Mati-l33t/magirack/internal/nas"
 )
@@ -209,7 +210,7 @@ func (s *session) call(ctx context.Context, result any, method string, params ..
 
 // decode keeps the rest when a single value is of another kind than expected.
 func decode(data []byte, target any) error {
-	err := json.Unmarshal(data, target)
+	err := bounds.Decode(data, target)
 	var odd *json.UnmarshalTypeError
 	if errors.As(err, &odd) && odd.Field != "" {
 		return nil

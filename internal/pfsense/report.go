@@ -291,7 +291,7 @@ func OpenReport(key string, sealed []byte) (Report, error) {
 	if err != nil {
 		return report, err
 	}
-	err = json.Unmarshal(plain, &report)
+	err = bounds.Decode(plain, &report)
 	bounds.Clamp(&report)
 	if report.Version < knowsPackages && report.State != nil {
 		report.State.doubtPackages()

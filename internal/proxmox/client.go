@@ -3,7 +3,6 @@ package proxmox
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Mati-l33t/magirack/internal/bounds"
 	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
@@ -135,7 +135,7 @@ func (c *Client) request(ctx context.Context, method, path string, values url.Va
 	envelope := struct {
 		Data any `json:"data"`
 	}{result}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+	if err := bounds.Decode(body, &envelope); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil

@@ -46,6 +46,28 @@ type Report struct {
 	Log []LogLine `json:"log"`
 }
 
+const (
+	// mostOfAKind is more than any server has of one thing.
+	mostOfAKind = 1000
+	mostLines   = 5000
+)
+
+// Limit shortens lists that no real server would send. They would keep the
+// browser busy.
+func (r *Report) Limit() {
+	shorten(&r.Disks, mostOfAKind)
+	shorten(&r.FileSystems, mostOfAKind)
+	shorten(&r.Arrays, mostOfAKind)
+	shorten(&r.Services, mostOfAKind)
+	shorten(&r.Containers, mostOfAKind)
+	shorten(&r.Machines, mostOfAKind)
+	shorten(&r.Log, mostLines)
+}
+
+func shorten[T any](list *[]T, most int) {
+	*list = (*list)[:min(len(*list), most)]
+}
+
 // Levels of log lines, by the numbers of syslog.
 const (
 	LevelError   = 3

@@ -7,7 +7,8 @@ export const percent = (ratio: number) => `${number(ratio * 100)}%`
 /** Share of the time in which something worked. Only without any problem it says 100%. */
 export function availability(share: number) {
   const digits = share >= 0.999 ? 2 : 1
-  const rounded = Math.floor(share * 100 * 10 ** digits) / 10 ** digits
+  // Shares like 0.979 are stored as a little less than that, which must not cost a whole digit.
+  const rounded = Math.floor(share * 100 * 10 ** digits + 1e-6) / 10 ** digits
   return share === 1 ? '100%' : `${number(rounded, digits)}%`
 }
 /** Short times with one digit more. */

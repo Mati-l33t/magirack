@@ -287,6 +287,7 @@ func TestUploadedIcons(t *testing.T) {
 	app := newApp(t)
 	app.setUp()
 	app.expect(415, app.send("POST", "/api/icons", "<html><svg/></html>"))
+	app.expect(415, app.send("POST", "/api/icons", `<svg xmlns="http://www.w3.org/2000/svg"><g id="a"><use href="#a"/></g></svg>`))
 	response := app.send("POST", "/api/icons", `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
 	app.expect(200, response)
 	var uploaded struct{ ID string }

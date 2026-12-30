@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"reflect"
 	"testing"
 	"time"
 
@@ -134,5 +135,71 @@ func TestCleaning(t *testing.T) {
 	found, err := database.Moments(old, minute, 120)
 	if err != nil || len(found) != 2 || found[0].Time != old || found[60].Time != old+hour {
 		t.Errorf("after 20 days %d moments are left, %v", len(found), err)
+	}
+}
+
+// Cleaning deletes single minutes, so the oldest period can be incomplete when
+// the program starts again. Its average must stay as it was.
+func TestStartingAgainKeepsAverages(t *testing.T) {
+	database := open(t)
+	now := time.Now().Unix()
+	oldest := (now - keepValues[fine]) / middle * middle
+	for at := oldest - 2*middle; at < oldest+2*middle; at += minute {
+		up := 1.0
+		if at%middle == 0 {
+			up = 0
+		}
+		if err := database.SaveValues(fine, at, map[string]float64{"website/1/up": up}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	averages := func(step int64) (list []float64) {
+		points, err := database.Values([]string{"website/1/up"}, step, step, oldest-coarse)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, point := range points {
+			list = append(list, point.Value)
+		}
+		return list
+	}
+	recorder := NewRecorder(database, slog.New(slog.DiscardHandler))
+	recorder.Close()
+	if err := recorder.rollUp(oldest - 2*middle); err != nil {
+		t.Fatal(err)
+	}
+	before := [][]float64{averages(middle), averages(coarse)}
+	if err := recorder.clean(oldest + keepValues[fine] + 5*minute); err != nil {
+		t.Fatal(err)
+	}
+	NewRecorder(database, slog.New(slog.DiscardHandler)).Close()
+	if after := [][]float64{averages(middle), averages(coarse)}; !reflect.DeepEqual(before, after) {
+		t.Errorf("before %v, after %v", before, after)
+	}
+}
+
+// Only with the recorded time can one bad minute at the end be told from five.
+func TestIncompletePeriods(t *testing.T) {
+	database := open(t)
+	start := time.Now().Unix()/(5*minute)*5*minute - 15*minute
+	for number := range int64(6) {
+		if err := database.SaveValues(fine, start+number*minute, map[string]float64{"website/1/up": float64(1 - number/5)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The averages are ready once it has ended.
+	recorder := NewRecorder(database, slog.New(slog.DiscardHandler))
+	recorder.Close()
+	points, err := recorder.Course("website/1", "day")
+	want := []Point{
+		{"time": float64(start), "up": 1, "recorded": 5 * minute},
+		{"time": float64(start + 5*minute), "up": 0, "recorded": minute},
+	}
+	if err != nil || !reflect.DeepEqual(points, want) {
+		t.Errorf("course = %v, %v", points, err)
+	}
+	// The average of 10 minutes stands for its whole period.
+	if points, err := recorder.Course("website/1", "week"); err != nil || len(points) == 0 || points[0]["recorded"] < middle {
+		t.Errorf("course of a week = %v, %v", points, err)
 	}
 }

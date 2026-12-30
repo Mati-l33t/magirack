@@ -6,6 +6,20 @@ interface RequestState<T> {
   error: string | null
 }
 
+/** Numbers requests. An answer counts only while nothing newer has arrived, because a slow one can come late. */
+export function inOrder() {
+  let asked = 0
+  let arrived = 0
+  return () => {
+    const mine = ++asked
+    return () => {
+      if (mine < arrived) return false
+      arrived = mine
+      return true
+    }
+  }
+}
+
 /**
  * Loads data for a key, and again every `refresh` seconds. Data of an earlier key is never shown.
  * A hidden tab does not load anything and catches up as soon as it is visible again.
@@ -15,11 +29,14 @@ export function useRequest<T>(key: string, load: () => Promise<T>, refresh?: num
 
   useEffect(() => {
     let active = true
-    const run = () =>
+    const next = inOrder()
+    const run = () => {
+      const isNews = next()
       load().then(
-        (data) => active && setState({ key, data, error: null }),
-        ({ message }: Error) => active && setState((last) => ({ key, data: last.key === key ? last.data : null, error: message })),
+        (data) => active && isNews() && setState({ key, data, error: null }),
+        ({ message }: Error) => active && isNews() && setState((last) => ({ key, data: last.key === key ? last.data : null, error: message })),
       )
+    }
     const refreshVisible = () => {
       if (!document.hidden) run()
     }

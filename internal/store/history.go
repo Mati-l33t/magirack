@@ -12,6 +12,8 @@ type Point struct {
 	Series string
 	Time   int64
 	Value  float64
+	// Count is how many saved values the average is made of.
+	Count int64
 }
 
 // SaveValues saves one value for each series.
@@ -57,7 +59,7 @@ func (s *Store) Values(names []string, step, period, since int64) ([]Point, erro
 	for _, name := range names {
 		values = append(values, name)
 	}
-	rows, err := s.db.Query(`SELECT name, time / ? * ? AS period, avg(value) FROM history
+	rows, err := s.db.Query(`SELECT name, time / ? * ? AS period, avg(value), count(*) FROM history
 		JOIN history_series ON history_series.id = series
 		WHERE step = ? AND time >= ? AND name IN (?`+strings.Repeat(", ?", len(names)-1)+`)
 		GROUP BY series, period ORDER BY period`, values...)
@@ -68,7 +70,7 @@ func (s *Store) Values(names []string, step, period, since int64) ([]Point, erro
 	var points []Point
 	for rows.Next() {
 		var point Point
-		if err := rows.Scan(&point.Series, &point.Time, &point.Value); err != nil {
+		if err := rows.Scan(&point.Series, &point.Time, &point.Value, &point.Count); err != nil {
 			return nil, err
 		}
 		points = append(points, point)

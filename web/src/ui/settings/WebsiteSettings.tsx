@@ -4,7 +4,7 @@ import { source } from '../../data/source'
 import type { SavedWebsite } from '../../data/types'
 import { useTelemetry } from '../../state/telemetry'
 import { useRequest } from '../../state/useRequest'
-import { appsOf, iconOf, isSameSite } from '../../state/websites'
+import { appsOf, iconOf, isSameSite, linksOf } from '../../state/websites'
 import { AppIcon } from '../AppIcon'
 import { IconPicker } from '../editor/IconPicker'
 
@@ -49,7 +49,7 @@ function WebsiteForm({ website, button, onSave, onRemove, onDone }: WebsiteFormP
   const [icon, setIcon] = useState(website?.icon ?? '')
   /** The text to search for while the owner chooses an icon. */
   const [picking, setPicking] = useState<string | null>(null)
-  const usualIcon = useTelemetry(({ current }) => (website ? iconOf({ siteIcon: website.siteIcon }, website.url, appsOf(current)) : ''))
+  const usualIcon = useTelemetry(({ current }) => (website ? iconOf({ siteIcon: website.siteIcon }, website.url, linksOf(current)) : ''))
   const pick = (form: HTMLFormElement | null) => {
     const values = new FormData(form ?? undefined)
     setPicking(picking === null ? String(values.get('name')) || firstWord(String(values.get('address'))) : null)
@@ -172,7 +172,7 @@ function KnownApps({ websites, onDone }: { websites: SavedWebsite[]; onDone: () 
 
 function WatchedSite({ website, onDone }: { website: SavedWebsite; onDone: () => void }) {
   const state = useTelemetry(({ current }) => current.websites.find(({ id }) => id === website.id))
-  const icon = useTelemetry(({ current }) => iconOf(website, website.url, appsOf(current)))
+  const icon = useTelemetry(({ current }) => iconOf(website, website.url, linksOf(current)))
   const [open, setOpen] = useState(false)
   const { id, name, url } = website
   const untrusted = state?.certificate?.trusted === false

@@ -183,8 +183,11 @@ func measure(sample monitor.Sample) map[string]float64 {
 // write saves one minute after the other.
 func (r *Recorder) write() {
 	defer close(r.done)
-	// Whatever happened before the last stop may not have been averaged yet.
-	r.report("averaging the history", r.rollUp(time.Now().Unix()-keepValues[fine]))
+	// Whatever happened before the last stop may not have been averaged yet. The
+	// oldest period is left alone: some of its minutes can already be gone, and
+	// what is left would replace the right average.
+	oldest := time.Now().Unix() - keepValues[fine]
+	r.report("averaging the history", r.rollUp((oldest/middle+1)*middle))
 	var cleaned int64
 	for next := range r.records {
 		r.report("saving values", r.store.SaveValues(fine, next.minute, next.values))
@@ -220,7 +223,9 @@ func (r *Recorder) clean(now int64) error {
 	return errors.Join(problems...)
 }
 
-// Point has a "time" and the values that were known then.
+// Point has a "time" and the values that were known then. "recorded" is for how
+// many seconds of the period there are values, because the first and the last
+// period are rarely complete, and neither is one with a restart.
 type Point map[string]float64
 
 // names are the values of each kind of device.
@@ -262,7 +267,9 @@ func (r *Recorder) Course(device, length string) ([]Point, error) {
 		if len(points) == 0 || points[len(points)-1]["time"] != at {
 			points = append(points, Point{"time": at})
 		}
-		points[len(points)-1][strings.TrimPrefix(value.Series, device+"/")] = value.Value
+		point := points[len(points)-1]
+		point[strings.TrimPrefix(value.Series, device+"/")] = value.Value
+		point["recorded"] = max(point["recorded"], float64(value.Count*period.step))
 	}
 	return points, nil
 }

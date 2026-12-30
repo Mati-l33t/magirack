@@ -170,6 +170,8 @@ func (s *Server) iconError(w http.ResponseWriter, err error) {
 		s.reply(w, http.StatusNotFound, failure{icons.ErrUnknown.Error()})
 	case errors.Is(err, icons.ErrUnsupported):
 		s.reply(w, http.StatusUnsupportedMediaType, failure{icons.ErrUnsupported.Error()})
+	case errors.Is(err, icons.ErrHeavy):
+		s.reply(w, http.StatusUnsupportedMediaType, failure{icons.ErrHeavy.Error()})
 	case errors.Is(err, icons.ErrUnavailable):
 		s.Log.Warn("loading icons", "error", err)
 		s.reply(w, http.StatusBadGateway, failure{icons.ErrUnavailable.Error()})

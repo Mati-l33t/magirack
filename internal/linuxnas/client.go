@@ -117,7 +117,7 @@ func (c *Client) Watch(ctx context.Context, received func(address string, report
 			break
 		}
 		var report nas.Report
-		if err := json.Unmarshal(lines.Bytes(), &report); err != nil && !oddValue(err) {
+		if err := bounds.Decode(lines.Bytes(), &report); err != nil && !oddValue(err) {
 			return fmt.Errorf("%w: %w", nas.ErrReport, err)
 		}
 		bounds.Clamp(&report)
