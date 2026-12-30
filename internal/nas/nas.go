@@ -11,6 +11,7 @@ import (
 const (
 	OpenMediaVault = "OpenMediaVault"
 	TrueNAS        = "TrueNAS"
+	BackupServer   = "Proxmox Backup Server"
 )
 
 var (

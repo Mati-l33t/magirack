@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { source } from '../../data/source'
 import type { NasConnection } from '../../data/types'
-import { OPENMEDIAVAULT, TRUENAS } from '../../state/nas'
+import { BACKUP_SERVER, OPENMEDIAVAULT, TRUENAS } from '../../state/nas'
 import { Segments } from '../Segments'
 import type { Choice } from '../Segments'
+import { BackupServerGuide } from './BackupServerGuide'
 import { Command } from './Command'
 import { CodeForm, Step } from './Connection'
 import { NasServers } from './NasServers'
@@ -11,12 +12,13 @@ import type { GuideProps } from './NasServers'
 import { TrueNasGuide } from './TrueNasGuide'
 import { useConnect } from './useConnect'
 
-type System = 'openmediavault' | 'linux' | 'truenas'
+type System = 'openmediavault' | 'linux' | 'truenas' | 'backup'
 
 const SYSTEMS: Choice<System>[] = [
   { id: 'openmediavault', name: OPENMEDIAVAULT },
   { id: 'linux', name: 'Debian or Ubuntu' },
   { id: 'truenas', name: TRUENAS },
+  { id: 'backup', name: BACKUP_SERVER },
 ]
 
 function ProgramGuide({ system, commands, server, onConnected }: GuideProps & { system: System }) {
@@ -65,6 +67,7 @@ function ProgramGuide({ system, commands, server, onConnected }: GuideProps & { 
 /** The system of the server, or the most common one. */
 function usualSystem(server: NasConnection | undefined): System {
   if (server?.trueNAS) return 'truenas'
+  if (server?.backup) return 'backup'
   return !server?.system || server.system === OPENMEDIAVAULT ? 'openmediavault' : 'linux'
 }
 
@@ -75,6 +78,8 @@ function Guide({ commands, server, onConnected }: GuideProps) {
       <Segments label="What runs on your NAS" options={SYSTEMS} value={system} onChange={setSystem} />
       {system === 'truenas' ? (
         <TrueNasGuide server={server?.id} onConnected={onConnected} />
+      ) : system === 'backup' ? (
+        <BackupServerGuide server={server?.id} onConnected={onConnected} />
       ) : (
         <ProgramGuide key={system} system={system} commands={commands} server={server} onConnected={onConnected} />
       )}

@@ -101,7 +101,7 @@ func (s *Server) Handler() http.Handler {
 // routes returns what only the owner may use, and what the view-only login can
 // see as well. The second list has no logs, because apps write private things there.
 func (s *Server) routes() (own, visible map[string]http.HandlerFunc) {
-	power, consoles := control.GuestPower, control.GuestConsoles
+	power, consoles, backups := control.GuestPower, control.GuestConsoles, control.GuestBackups
 	own = map[string]http.HandlerFunc{
 		"POST /api/password":         s.changePassword,
 		"GET /api/two-factor":        s.twoFactor,
@@ -126,9 +126,13 @@ func (s *Server) routes() (own, visible map[string]http.HandlerFunc) {
 		"GET /api/proxmox/{server}/consoles":    s.guestControl(consoles),
 		"PUT /api/proxmox/{server}/consoles":    s.enableGuestControl(consoles),
 		"DELETE /api/proxmox/{server}/consoles": s.disableGuestControl(consoles),
+		"GET /api/proxmox/{server}/backups":     s.guestControl(backups),
+		"PUT /api/proxmox/{server}/backups":     s.enableGuestControl(backups),
+		"DELETE /api/proxmox/{server}/backups":  s.disableGuestControl(backups),
 		"GET /api/nas":                          s.nasServers,
 		"POST /api/nas":                         s.connectNAS,
 		"POST /api/nas/truenas":                 s.connectTrueNAS,
+		"POST /api/nas/pbs":                     s.connectBackupServer,
 		"DELETE /api/nas/{server}":              s.withNAS(s.disconnectNAS),
 		"GET /api/nas/{server}/log":             s.withNAS(s.nasLog),
 		"GET /api/nas/{server}/stops":           s.withNAS(s.nasStops),
@@ -151,6 +155,7 @@ func (s *Server) routes() (own, visible map[string]http.HandlerFunc) {
 		"GET /api/guests/{guest}/tasks":          s.guestTasks,
 		"PUT /api/guests/{guest}/profile":        s.saveProfile,
 		"POST /api/guests/{guest}/power":         s.powerGuest,
+		"POST /api/guests/{guest}/backup":        s.backupGuest,
 		"GET /api/guests/{guest}/console":        s.console,
 		"PUT /api/nas/profile":                   s.saveNASProfile,
 		"GET /api/firewall/reports":              s.firewallReports,
@@ -191,6 +196,7 @@ func (s *Server) routes() (own, visible map[string]http.HandlerFunc) {
 		"GET /api/hosts/{host}/tasks":     s.hostTasks,
 		"GET /api/hosts/{host}/backups":   s.backups,
 		"GET /api/hosts/{host}/updates":   s.updates,
+		"GET /api/nas/{server}/backups":   s.withNAS(s.nasBackups),
 		"GET /api/guests/{guest}":         s.guest,
 		"GET /api/guests/{guest}/history": s.guestHistory,
 		"GET /api/firewall/devices":       s.seenDevices,

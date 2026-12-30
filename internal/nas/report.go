@@ -41,6 +41,9 @@ type Report struct {
 	DockerSilent bool      `json:"dockerSilent"`
 	Machines     []Machine `json:"machines"`
 
+	// Backups is only there for a server that keeps backups.
+	Backups *BackupState `json:"-"`
+
 	// Log has the new lines of the system log. It is nil when the NAS does not
 	// share its log.
 	Log []LogLine `json:"log"`

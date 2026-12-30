@@ -1,5 +1,6 @@
 import { demoAttention, demoLimits } from './demoAlerts'
 import { demoDetails } from './demoFirewall'
+import { DEMO_BACKUPS, demoBackupServer } from './demoBackups'
 import { DEMO_DOCKER, demoDocker, demoNas } from './demoNas'
 import { demoUps } from './demoUps'
 import { demoWebsites } from './demoWebsites'
@@ -157,9 +158,14 @@ const profiles = new Map<string, Profile>([
 
 export const setDemoProfile = (key: string, profile: Profile) => void profiles.set(key, profile)
 
-let signs: SignChanges = { servers: {}, nas: {}, firewall: '', switch: '', ups: '' }
+/** A backup server can be tried with "?demo&backups". */
+const hasBackupServer = new URLSearchParams(location.search).has('backups')
 
-export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers }, nas: { ...signs.nas, ...changed.nas } })
+/** Devices in the second rack can be tried with "?demo&second=nas,switch". */
+const second = (new URLSearchParams(location.search).get('second') ?? '').split(',').filter(Boolean)
+let signs: SignChanges = { servers: {}, nas: {}, firewall: '', switch: '', ups: '', racks: Object.fromEntries(second.map((id) => [id, 2])) }
+
+export const setDemoSigns = (changed: SignChanges) => void (signs = { ...changed, servers: { ...signs.servers, ...changed.servers }, nas: { ...signs.nas, ...changed.nas }, racks: { ...signs.racks, ...changed.racks } })
 
 const powerChanges = new Map<string, { running: boolean; since: number }[]>()
 
@@ -167,6 +173,11 @@ const powerChanges = new Map<string, { running: boolean; since: number }[]>()
 export function setDemoPower(key: string, running: boolean) {
   powerChanges.set(key, [...(powerChanges.get(key) ?? []), { running, since: Date.now() / 1000 }])
 }
+
+const savedUntil = new Map<string, number>()
+
+/** Records that a backup of a guest runs until then. */
+export const setDemoSaving = (key: string, until: number) => void savedUntil.set(key, until)
 
 const NETWORKS: [name: string, device: string, address: string, devices: number, share: number][] = [
   ['WAN', 'igb0', '198.51.100.24', 1, 1],
@@ -268,6 +279,7 @@ function demoGuest(time: number, host: DemoHost, position: number, index: number
     tags: [],
     apps: profile?.apps ?? [],
     self: false,
+    saving: time < (savedUntil.get(key) ?? 0),
   }
 }
 
@@ -283,7 +295,7 @@ function demoHost(time: number, host: DemoHost, position: number): HostStatus {
     name: host.name,
     sign: signs.servers[idOf(host)] ?? '',
     cluster: host.cluster,
-    control: { guests: true, consoles: true },
+    control: { guests: true, consoles: true, backups: 'nas-backup' },
     problem: null,
     model: position > 0 ? '' : '2U dual-socket server',
     processor: host.processor,
@@ -347,7 +359,7 @@ export function sampleDemo(time: number): Telemetry {
   return {
     time,
     hosts: hosts.map((host, position) => demoHost(time, host, position)),
-    nasServers: [demoNas(time, nasDisks, signs.nas[0] ?? '')],
+    nasServers: [demoNas(time, nasDisks, signs.nas[0] ?? ''), ...(hasBackupServer ? [demoBackupServer(time, signs.nas[DEMO_BACKUPS] ?? '')] : [])],
     dockers: [demoDocker(time, signs.nas[DEMO_DOCKER] ?? '')],
     firewall: demoFirewall(time),
     switch: {
@@ -362,6 +374,7 @@ export function sampleDemo(time: number): Telemetry {
     ups: demoUps(time),
     websites: demoWebsites(time),
     signs: { firewall: signs.firewall, switch: signs.switch, ups: signs.ups },
+    racks: signs.racks,
     limits: demoLimits(),
     attention: demoAttention(time),
   }

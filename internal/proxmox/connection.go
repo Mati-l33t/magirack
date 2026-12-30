@@ -4,12 +4,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/netip"
-	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/Mati-l33t/magirack/internal/address"
 	"github.com/Mati-l33t/magirack/internal/certificate"
 )
 
@@ -44,22 +42,11 @@ func (c Connection) validate() error {
 
 // ParseAddress completes an address typed by hand with the scheme and port.
 func ParseAddress(text string) (string, error) {
-	text = strings.TrimSpace(text)
-	if address, err := netip.ParseAddr(text); err == nil {
-		return "https://" + net.JoinHostPort(address.String(), defaultPort), nil
-	}
-	if !strings.Contains(text, "://") {
-		text = "https://" + text
-	}
-	address, err := url.Parse(text)
-	if err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil {
+	complete, err := address.Complete(text, defaultPort)
+	if err != nil {
 		return "", ErrAddress
 	}
-	port := address.Port()
-	if port == "" {
-		port = defaultPort
-	}
-	return "https://" + net.JoinHostPort(address.Hostname(), port), nil
+	return complete, nil
 }
 
 // ParseCode reads the connection code printed by the setup commands: the

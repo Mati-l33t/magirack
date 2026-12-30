@@ -93,13 +93,26 @@ func (s *Server) powerGuest(w http.ResponseWriter, r *http.Request) {
 	}{task})
 }
 
+func (s *Server) backupGuest(w http.ResponseWriter, r *http.Request) {
+	guest, err := monitor.ParseGuest(r.PathValue("guest"))
+	if err == nil {
+		err = s.Control.BackupGuest(r.Context(), guest, s.clientAddress(r))
+	}
+	if err != nil {
+		s.refuseControl(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) refuseControl(w http.ResponseWriter, err error) {
 	var refused nas.RefusedError
 	var code control.CodeError
 	switch {
 	case errors.As(err, &code):
 		s.reply(w, http.StatusBadRequest, failure{code.Error()})
-	case errors.Is(err, control.ErrTwoFactor), errors.Is(err, control.ErrOff), errors.Is(err, control.ErrNoServer):
+	case errors.Is(err, control.ErrTwoFactor), errors.Is(err, control.ErrOff), errors.Is(err, control.ErrNoServer), errors.Is(err, control.ErrNothing),
+		errors.Is(err, control.ErrNoBackups), errors.Is(err, control.ErrSaving):
 		s.reply(w, http.StatusConflict, failure{err.Error()})
 	case errors.Is(err, monitor.ErrUnknownGuest):
 		s.reply(w, http.StatusNotFound, failure{err.Error()})
@@ -112,6 +125,7 @@ func (s *Server) refuseControl(w http.ResponseWriter, err error) {
 }
 
 func explainControl(err error) string {
+	var refused proxmox.StatusError
 	switch {
 	case errors.Is(err, proxmox.ErrUnauthorized):
 		return "Proxmox does not accept this token. Run the commands again and paste the new code."
@@ -119,6 +133,14 @@ func explainControl(err error) string {
 		return "This token may not start and stop guests. Run the commands again and paste the new code."
 	case errors.Is(err, proxmox.ErrNoConsole):
 		return "This token may not open consoles. Run the commands again and paste the new code."
+	case errors.Is(err, proxmox.ErrNoBackups):
+		return "This token may not make backups. Run the commands again and paste the new code."
+	case errors.Is(err, proxmox.ErrStorages):
+		return "This token may write to more than one storage. Run the commands again and paste the new code."
+	case errors.Is(err, proxmox.ErrNotStarted):
+		return "Proxmox did not start a backup. Try again in a moment."
+	case errors.As(err, &refused) && refused.Reason() != "":
+		return "Proxmox refused it: " + refused.Reason()
 	case errors.Is(err, nas.ErrUnauthorized), errors.Is(err, nas.ErrReport):
 		return "The server does not accept orders from MagiRack yet. Run the commands on it and try again."
 	case errors.Is(err, nas.ErrIdentity):

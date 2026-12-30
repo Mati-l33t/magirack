@@ -147,6 +147,14 @@ func (s *Service) NASAppLog(ctx context.Context, id int, name string) ([]nas.Log
 	return nil, ErrUnknownNAS
 }
 
+// NASBackups lists the backups on a server that keeps them.
+func (s *Service) NASBackups(ctx context.Context, id int) (nas.BackupList, error) {
+	if watcher := s.nasWatcher(id); watcher != nil {
+		return watcher.backups(ctx)
+	}
+	return nas.BackupList{}, ErrUnknownNAS
+}
+
 // HasItem tells whether a container or machine is on its server.
 func (s *Service) HasItem(item store.NASItem) bool {
 	return s.NAS(item.Server).has(item)

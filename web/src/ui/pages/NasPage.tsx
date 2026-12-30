@@ -1,9 +1,10 @@
-import { kindOf, useNas, useNasId, useNasSystem } from '../../state/nas'
+import { BACKUP_SERVER, kindOf, useNas, useNasId, useNasSystem } from '../../state/nas'
 import { isNas } from '../../state/route'
 import { useIsOwner } from '../../state/session'
 import { moment } from '../format'
 import { PageTabs } from '../PageTabs'
 import type { PageSection } from '../PageTabs'
+import { NasBackups } from './nas/NasBackups'
 import { NasLogs } from './nas/NasLogs'
 import { NasOverview } from './nas/NasOverview'
 import { NasStorage } from './nas/NasStorage'
@@ -16,14 +17,16 @@ const SECTIONS: PageSection[] = [
 ]
 /** MagiRack keeps the system log of a NAS, and not that of a Docker server. */
 const NAS_SECTIONS: PageSection[] = [...SECTIONS, { id: 'logs', name: 'Logs', body: NasLogs, ownerOnly: true }]
+const BACKUP_SECTIONS: PageSection[] = [SECTIONS[0], { id: 'backups', name: 'Backups', body: NasBackups }, ...SECTIONS.slice(1)]
 
 /** The page of a NAS or a Docker server. */
 export function NasPage() {
   const system = useNasSystem()
   const id = useNasId()
-  const { problem, name } = useNas()
+  const { problem, name, backups } = useNas()
   const owner = useIsOwner()
   const known = name !== ''
+  const sections = backups ? BACKUP_SECTIONS : isNas(id) ? NAS_SECTIONS : SECTIONS
   return (
     <>
       {problem && (
@@ -31,8 +34,8 @@ export function NasPage() {
           {problem.title}. {known ? `These values are from ${moment(problem.since)}.` : ''}
         </p>
       )}
-      {known && <PageTabs device={id} label={system} sections={isNas(id) ? NAS_SECTIONS : SECTIONS} />}
-      {!known && problem && isNas(id) && owner && (
+      {known && <PageTabs device={id} label={system} sections={sections} />}
+      {!known && problem && isNas(id) && system !== BACKUP_SERVER && owner && (
         <div className="page-body">
           <NasLogs />
         </div>

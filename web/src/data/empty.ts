@@ -21,7 +21,7 @@ export const EMPTY_HOST: HostStatus = {
   name: '',
   sign: '',
   cluster: '',
-  control: { guests: false, consoles: false },
+  control: { guests: false, consoles: false, backups: '' },
   problem: null,
   model: '',
   processor: '',

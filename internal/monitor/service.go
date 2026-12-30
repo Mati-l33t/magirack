@@ -374,11 +374,13 @@ func (s *Service) SetRules(rules Rules) {
 	s.refresh()
 }
 
-// ChangeSigns saves names for the rack. Servers that are not mentioned keep theirs.
+// ChangeSigns saves names and places in the racks. Devices that are not
+// mentioned keep theirs, and a place of zero stands for the first rack.
 func (s *Service) ChangeSigns(signs store.Signs) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	signs.Servers, signs.NAS = changeNames(s.signs.Servers, signs.Servers), changeNames(s.signs.NAS, signs.NAS)
+	signs.Servers, signs.NAS = merge(s.signs.Servers, signs.Servers), merge(s.signs.NAS, signs.NAS)
+	signs.Racks = merge(s.signs.Racks, signs.Racks)
 	if err := s.memory.SaveSigns(signs); err != nil {
 		return err
 	}
@@ -387,13 +389,14 @@ func (s *Service) ChangeSigns(signs store.Signs) error {
 	return nil
 }
 
-// changeNames returns a new map. An empty name removes the one from before.
-func changeNames[ID comparable](names, changes map[ID]string) map[ID]string {
-	changed := map[ID]string{}
-	maps.Copy(changed, names)
-	maps.Copy(changed, changes)
-	maps.DeleteFunc(changed, func(_ ID, name string) bool { return name == "" })
-	return changed
+// merge returns a new map. An empty change removes the value from before.
+func merge[ID, Value comparable](values, changes map[ID]Value) map[ID]Value {
+	var empty Value
+	merged := map[ID]Value{}
+	maps.Copy(merged, values)
+	maps.Copy(merged, changes)
+	maps.DeleteFunc(merged, func(_ ID, value Value) bool { return value == empty })
+	return merged
 }
 
 // remember saves what a server has told about itself.
@@ -528,8 +531,8 @@ func (s *Service) sample(states []hostState) Sample {
 	sample := Sample{
 		Time: now(), Hosts: hosts, NAS: s.customizeNAS(store.KindNAS), Dockers: s.customizeNAS(store.KindDocker),
 		Firewall: s.firewall.reports.complete(s.firewall.current()),
-		Signs:    Signs{Firewall: s.signs.Firewall, Switch: s.signs.Switch, UPS: s.signs.UPS},
-		Limits:   Limits{Processor: s.rules.Processor}, Websites: s.currentWebsites(),
+		Signs:    Signs{Firewall: s.signs.Firewall, Switch: s.signs.Switch, UPS: s.signs.UPS}, Racks: s.signs.Racks,
+		Limits: Limits{Processor: s.rules.Processor}, Websites: s.currentWebsites(),
 	}
 	if sample.UPS = s.ups.current(); sample.UPS == nil {
 		sample.UPS = s.firewall.reports.battery(sample.Firewall)

@@ -18,11 +18,13 @@ type Sample struct {
 	// Switch is nil when no network switch is connected.
 	Switch *Switch `json:"switch"`
 	// UPS is nil when the firewall does not know one.
-	UPS       *UPS        `json:"ups"`
-	Websites  []Website   `json:"websites"`
-	Signs     Signs       `json:"signs"`
-	Limits    Limits      `json:"limits"`
-	Attention []Attention `json:"attention"`
+	UPS      *UPS      `json:"ups"`
+	Websites []Website `json:"websites"`
+	Signs    Signs     `json:"signs"`
+	// Racks holds the number of the rack for devices outside of the first one.
+	Racks     map[string]int `json:"racks,omitempty"`
+	Limits    Limits         `json:"limits"`
+	Attention []Attention    `json:"attention"`
 
 	// Answering lists the connected devices by their source, and whether their
 	// values are fresh.
@@ -42,6 +44,8 @@ type HostControl struct {
 	Guests bool `json:"guests"`
 	// Consoles of guests may be opened.
 	Consoles bool `json:"consoles"`
+	// Backups is the storage for new backups, or empty when nobody may make any.
+	Backups string `json:"backups"`
 }
 
 type Host struct {
@@ -157,6 +161,8 @@ type Guest struct {
 	Apps     []store.App `json:"apps"`
 	// Self is true for the guest in which MagiRack runs.
 	Self bool `json:"self"`
+	// Saving is true while a backup is made of the guest.
+	Saving bool `json:"saving,omitempty"`
 
 	// locked is true while Proxmox works on the guest, for example during a backup.
 	locked bool
@@ -228,7 +234,9 @@ type GuestBackup struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	// Scheduled tells whether a backup job covers the guest.
-	Scheduled   bool          `json:"scheduled"`
+	Scheduled bool `json:"scheduled"`
+	// Running is true while the guest is saved. Last is still the one before.
+	Running     bool          `json:"running"`
 	Last        *BackupResult `json:"last"`
 	LastSuccess *BackupResult `json:"lastSuccess"`
 }

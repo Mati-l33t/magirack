@@ -2,14 +2,14 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { isDemo } from '../../data/source'
 import type { Guest } from '../../data/types'
 import { useApp } from '../../state/app'
-import { guestTarget, powerGuest, useControl } from '../../state/control'
+import { backupTarget, guestTarget, powerGuest, useControl } from '../../state/control'
 import { HostContext, useHost } from '../../state/hosts'
 import { useIsOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
 import { PENDING_LABEL } from '../format'
 import { AppLinks } from '../AppIcon'
 import { CloseIcon, EditIcon } from '../icons'
-import { PowerControls, PowerOff, PowerProblem } from '../PowerControls'
+import { BackupButton, BackupQuestion, PowerControls, PowerOff, PowerProblem } from '../PowerControls'
 import { Window } from '../Window'
 import { WindowTabs } from '../WindowTabs'
 import { GuestEditor } from './GuestEditor'
@@ -30,12 +30,15 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
   const [tab, setTab] = useState<Tab>('overview')
   const [editing, setEditing] = useState(false)
   const [wide, setWide] = useState(false)
+  const [askingBackup, setAskingBackup] = useState(false)
   const target = guestTarget(guest.key)
   const pending = useControl((state) => state.pending[target])
   const { control, problem } = useHost()
   const owner = useIsOwner()
   const status = problem ? problem.title : pending ? PENDING_LABEL[pending] : guest.running ? 'Running' : 'Stopped'
   const state = problem ? 'stopped' : pending ? 'pending' : guest.running ? 'running' : 'stopped'
+
+  const backupButton = control.backups && <BackupButton guest={guest} onAsk={() => setAskingBackup(true)} />
 
   const cancel = () => {
     if (editing) setEditing(false)
@@ -66,6 +69,7 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
         </button>
         {!editing && <AppLinks apps={guest.apps} />}
         {!editing && <PowerProblem target={target} />}
+        {!editing && <PowerProblem target={backupTarget(guest.key)} />}
       </header>
       {editing ? (
         <GuestEditor guest={guest} onDone={() => setEditing(false)} />
@@ -75,10 +79,14 @@ function GuestWindow({ guest, onClose }: { guest: Guest; onClose: () => void }) 
         </div>
       ) : (
         <>
-          {control.guests ? (
-            <PowerControls target={target} name={guest.name} running={guest.running} self={guest.self} onRun={(action) => powerGuest(guest, action)} />
+          {askingBackup && control.backups ? (
+            <BackupQuestion guest={guest} storage={control.backups} onDone={() => setAskingBackup(false)} />
+          ) : control.guests ? (
+            <PowerControls target={target} name={guest.name} running={guest.running} self={guest.self} onRun={(action) => powerGuest(guest, action)}>
+              {backupButton}
+            </PowerControls>
           ) : (
-            <PowerOff section="proxmox" />
+            <PowerOff section="proxmox">{backupButton}</PowerOff>
           )}
           <WindowTabs label={guest.name} tabs={TABS} tab={tab} onTab={setTab}>
             {tab === 'overview' && <GuestOverview guest={guest} />}

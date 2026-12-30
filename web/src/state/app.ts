@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { isDemo } from '../data/source'
 import type { StoredRange } from '../data/source'
-import type { NasItem, NeighbourId } from '../data/types'
+import type { NasItem, NeighbourId, RackNumbers } from '../data/types'
 import { usualKeyboard } from '../data/keyboards'
 import type { KeyboardId } from '../data/keyboards'
 import { leaveDisplay } from './display'
@@ -38,9 +38,11 @@ interface Preferences {
   servers: ServerId[]
   nasServers: NasId[]
   dockers: DockerId[]
+  /** Rack of each device that is not in the first one. */
+  racks: RackNumbers
 }
 
-type Machines = Pick<Preferences, 'servers' | 'nasServers' | 'dockers'>
+type Machines = Pick<Preferences, 'servers' | 'nasServers' | 'dockers' | 'racks'>
 
 interface AppState extends Preferences, Pick<Route, 'board' | 'wall' | 'panel'> {
   heat: boolean
@@ -110,6 +112,7 @@ export const useApp = create<AppState>()(
       servers: [],
       nasServers: [],
       dockers: [],
+      racks: {},
       setTheme: (theme) => set({ theme }),
       // The heat shows on the rack, so turning it on uncovers the rack.
       toggleHeat: () =>
@@ -130,7 +133,7 @@ export const useApp = create<AppState>()(
     }),
     {
       name: isDemo ? 'magirack-demo' : 'magirack',
-      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers, nasServers, dockers }): Preferences => ({
+      partialize: ({ theme, quality, range, fullscreen, consoleTextSize, guestKeyboard, signs, hiddenUpdate, integrations, servers, nasServers, dockers, racks }): Preferences => ({
         theme,
         quality,
         range,
@@ -143,6 +146,7 @@ export const useApp = create<AppState>()(
         servers,
         nasServers,
         dockers,
+        racks,
       }),
       merge: (stored, initial) => {
         const saved = stored as Partial<Preferences> | undefined

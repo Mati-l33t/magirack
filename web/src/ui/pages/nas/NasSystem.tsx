@@ -5,7 +5,7 @@ import { SpecCard } from '../../SpecCard'
 
 export function NasSystem() {
   const system = useNasSystem()
-  const { model, processor, cores, temperature, uptime, version, kernel, updates, restart, services } = useNas()
+  const { model, processor, cores, temperature, uptime, version, kernel, updates, restart, services, backups } = useNas()
   return (
     <>
       <div className="halves">
@@ -25,7 +25,7 @@ export function NasSystem() {
             [system, version],
             ['Kernel', kernel],
             ['Updates', updates === null ? null : updates === 0 ? 'Up to date' : `${count(updates)} available`],
-            ['Restart', restart ? 'Needed to finish an update' : 'Not needed'],
+            ['Restart', backups ? null : restart ? 'Needed to finish an update' : 'Not needed'],
           ]}
         />
       </div>

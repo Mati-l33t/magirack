@@ -42,7 +42,7 @@ function update(change: Partial<TelemetryState>) {
 /** Nothing can be started or stopped in the past. */
 const withoutControl = (sample: Telemetry): Telemetry => ({
   ...sample,
-  hosts: sample.hosts.map((host) => ({ ...host, control: { guests: false, consoles: false } })),
+  hosts: sample.hosts.map((host) => ({ ...host, control: { guests: false, consoles: false, backups: '' } })),
   nasServers: sample.nasServers.map((nas) => ({ ...nas, control: false })),
   dockers: sample.dockers.map((docker) => ({ ...docker, control: false })),
 })
@@ -60,13 +60,14 @@ export function goLive() {
 
 /** Puts servers in the rack as soon as they are connected. */
 function showServers(telemetry: Telemetry) {
-  const { servers, nasServers, dockers, setMachines } = useApp.getState()
+  const { servers, nasServers, dockers, racks, setMachines } = useApp.getState()
   const machines = {
     servers: telemetry.hosts.map(({ id }) => serverDevice(id)),
     nasServers: telemetry.nasServers.map(({ id }) => nasDevice(id)),
     dockers: telemetry.dockers.map(({ id }) => dockerDevice(id)),
+    racks: telemetry.racks ?? {},
   }
-  if (Object.values(machines).join() !== [servers, nasServers, dockers].join()) setMachines(machines)
+  if (JSON.stringify(machines) !== JSON.stringify({ servers, nasServers, dockers, racks })) setMachines(machines)
 }
 
 /** Puts the other devices in the rack as soon as they are connected. */

@@ -6,6 +6,7 @@ import { useTelemetry } from './telemetry'
 
 export const OPENMEDIAVAULT = 'OpenMediaVault'
 export const TRUENAS = 'TrueNAS'
+export const BACKUP_SERVER = 'Proxmox Backup Server'
 
 /** Reads a NAS or a Docker server, which is missing while it is not connected. */
 export const findNas = ({ nasServers, dockers }: Telemetry, id: BoxId) =>
@@ -31,7 +32,7 @@ export const systemOf = (nas: NasStatus | undefined) => (nas ? (nas.system ?? OP
 /** The same for places with little space, such as the rack. */
 export function shortSystemOf(nas: NasStatus | undefined) {
   const system = systemOf(nas)
-  return system === OPENMEDIAVAULT ? 'OMV' : system
+  return { [OPENMEDIAVAULT]: 'OMV', [BACKUP_SERVER]: 'PBS' }[system] ?? system
 }
 
 /** Name on the rack when the owner has chosen none. A single server of its kind is called after what it is. */

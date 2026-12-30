@@ -30,6 +30,7 @@ The lamps, displays and cables of the rack show what your real devices are doing
 - **Proxmox VE:** servers and clusters, VMs and LXCs, storage, backups, tasks, updates, logs and temperatures.
 - **OpenMediaVault, Debian or Ubuntu as a NAS**, one or several: disks and their health, RAID, ZFS, file systems, Docker containers with their versions, updates and logs, virtual machines, services and the system log.
 - **TrueNAS (beta):** pools, disks, apps with their updates and logs, containers, virtual machines, services, and who changed what.
+- **Proxmox Backup Server (beta):** the backups of every machine with their age and size, whether they passed the last check, how full the datastores are, and failed jobs.
 - **Docker servers:** as many as you have, each with its own place in the rack. Containers with their load, health, logs, versions and updates, also those that you manage with Portainer, Dockge or Compose. Needs Debian or Ubuntu.
 - **pfSense:** traffic, gateways, connections, VPN, dynamic DNS, devices in the network and the firewall log.
 - **Network switch:** every port with its speed and traffic, for switches with SNMP.
@@ -43,7 +44,7 @@ The lamps, displays and cables of the rack show what your real devices are doing
 **Every day**
 - **Alerts** on your phone or in your chat: ntfy, email, Telegram, Discord, Gotify or a webhook.
 - **History** of up to two years, small enough for an LXC with a few gigabytes. Go back in time and see the rack as it was.
-- **Start, stop, restart and console** for VMs, LXCs, Docker containers and TrueNAS apps. This is off until you turn it on.
+- **Start, stop, restart and console** for VMs, LXCs, Docker containers and TrueNAS apps, and a button to back up a VM or LXC. This is off until you turn it on.
 - **Overview page** for a display on the wall, and a view-only login for it or for your family.
 - **Dark and light**, for PC, tablet and phone. It can be installed as an app, and devices without 3D get a fast view.
 
@@ -111,6 +112,7 @@ Open **Settings** in MagiRack. Every device has a page with short steps and comm
 | Proxmox VE | API token with the role `PVEAuditor`, which can only read |
 | OpenMediaVault, Debian, Ubuntu, Docker servers | SSH key that can start one read-only program and nothing else |
 | TrueNAS 25.10 or newer (beta) | API key of a user with the role Readonly Admin, only over HTTPS |
+| Proxmox Backup Server (beta) | API token with the role `Audit`, which can only read, only over HTTPS |
 | pfSense | SNMP, and a small program for logs, VPN and connections if you want them |
 | Switch | SNMP version 2c |
 | UPS | NUT (Network UPS Tools), on any computer in your network |
@@ -127,7 +129,7 @@ docker compose pull && docker compose up -d
 
 ## Security
 
-- MagiRack only reads until you turn on control or the console. Both need two-factor login and use keys of their own.
+- MagiRack only reads until you turn on control, the console or backups. All of them need two-factor login and use keys of their own.
 - Your password is stored as an Argon2id hash. Saved API tokens and SSH keys never go back to the browser.
 - The service runs as its own user without special rights.
 - There is no telemetry. MagiRack connects to your devices, to GitHub to look for new versions, to the registries of your Docker images, to the websites that you watch, to jsDelivr for the icons of your apps, and to the message service or mail server you choose. The searches for new versions can be turned off.

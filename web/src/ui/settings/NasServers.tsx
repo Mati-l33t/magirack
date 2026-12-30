@@ -41,7 +41,7 @@ interface ServerProps {
 }
 
 function Server({ server, commands, guide: Guide, single, onChange }: ServerProps) {
-  const { id, trueNAS, system, name, version, addresses, user, fingerprint, problem } = server
+  const { id, trueNAS, backup, system, name, version, addresses, user, fingerprint, problem } = server
   const device = deviceOf(server)
   const controllable = useTelemetry(({ current }) => Boolean(findNas(current, device)?.control))
   const outdated = useTelemetry(({ current }) => Boolean(findNas(current, device)?.outdated))
@@ -58,7 +58,7 @@ function Server({ server, commands, guide: Guide, single, onChange }: ServerProp
           items={[
             ['Address', addresses[0]],
             [system || 'Version', version],
-            ['User', user],
+            [backup ? 'Token' : 'User', user],
             ['Access', controllable ? 'Read, start and stop' : 'Read only'],
           ]}
         />
@@ -77,7 +77,8 @@ function Server({ server, commands, guide: Guide, single, onChange }: ServerProp
           <Guide commands={commands} server={server} onConnected={onChange} />
         </details>
       )}
-      <ControlSettings permission={{ of: trueNAS ? 'truenas' : server.kind, connection: id }} />
+      {/* There is nothing to start or stop on a server that keeps backups. */}
+      {!backup && <ControlSettings permission={{ of: trueNAS ? 'truenas' : server.kind, connection: id }} />}
     </section>
   )
 }
@@ -116,6 +117,7 @@ function AddServer({ kind, commands, guide: Guide, onConnected }: { kind: NasKin
 
 function Removal({ kind, servers }: { kind: NasKind; servers: NasConnection[] }) {
   const trueNAS = servers.find((server) => server.trueNAS)
+  const backup = servers.find((server) => server.backup)
   return (
     <details className="more">
       <summary>Remove MagiRack from a {kind === 'nas' ? 'NAS' : 'Docker server'}</summary>
@@ -125,9 +127,15 @@ function Removal({ kind, servers }: { kind: NasKind; servers: NasConnection[] })
           turned on start and stop, also delete the user <code>magirack-control</code>.
         </p>
       )}
-      {servers.some((server) => !server.trueNAS) && (
+      {backup && (
         <>
-          <p>{trueNAS ? 'On other systems, disconnect' : 'Disconnect'} it first, then run these commands on the server as root.</p>
+          <p>On Proxmox Backup Server, disconnect first. Then run this command in its shell. The token goes with the user.</p>
+          <Command>{`proxmox-backup-manager user remove ${backup.user.split('!')[0]}`}</Command>
+        </>
+      )}
+      {servers.some((server) => !server.trueNAS && !server.backup) && (
+        <>
+          <p>{trueNAS || backup ? 'On other systems, disconnect' : 'Disconnect'} it first, then run these commands on the server as root.</p>
           <Command>{REMOVE_PROGRAM}</Command>
         </>
       )}

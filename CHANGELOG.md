@@ -2,6 +2,12 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.4.0
+
+- A second rack. When there are many devices, the rack grew taller and taller. Now some of them can stand in a second rack next to the first one. The place of each device is chosen in Settings, Appearance, next to its name.
+- **Proxmox Backup Server as a beta:** it stands in the rack like a NAS. Its page lists the backups of every machine with their age, size and the result of the last check, how full the datastores are, and what the server did lately. You get an alert when one of its jobs fails or a datastore is not available. The settings have the commands for a token that can only read.
+- **Back up now:** a button in the window of a VM or LXC that starts a backup in Proxmox, for example before an update. If your storage has a limit for backups, Proxmox deletes the oldest one after the new one is complete, as it does for its own jobs. It is off until you turn it on in the settings, needs two-factor login and uses a key of its own for one storage. The window also shows when the last backup was made, and why it failed.
+
 ## 0.3.2
 
 - **Safer against devices and websites that were broken into:** a website that MagiRack watches can no longer lead it to a device in your home network. An icon can no longer be so large or complicated that it stops your browser. A NAS or server cannot fill the memory of MagiRack with a huge answer, and the console does not send its key to another address.

@@ -220,6 +220,7 @@ var migrations = []string{
 	// A second password that can only look.
 	`ALTER TABLE account ADD COLUMN view_password_hash TEXT NOT NULL DEFAULT '';
 	ALTER TABLE sessions ADD COLUMN view_only INTEGER NOT NULL DEFAULT 0;`,
+	`ALTER TABLE proxmox_servers ADD COLUMN backup_key TEXT;`,
 }
 
 var ErrAccountExists = errors.New("the account already exists")

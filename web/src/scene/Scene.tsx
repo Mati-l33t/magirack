@@ -12,7 +12,7 @@ import { CameraRig } from './CameraRig'
 import { Effects } from './Effects'
 import { Pins } from './pins'
 import { PowerSequence } from './power'
-import { Rack } from './Rack'
+import { Racks } from './Rack'
 import { compileFor, shadersReady } from './shaders'
 import { Shadows } from './shadows'
 import { SkinContext, skinFor } from './skin'
@@ -27,7 +27,7 @@ function World({ theme, detailed }: { theme: Theme; detailed: boolean }) {
   return (
     <SkinContext value={skin}>
       <Studio theme={theme} detailed={detailed} />
-      <Rack />
+      <Racks />
       <Shadows />
     </SkinContext>
   )

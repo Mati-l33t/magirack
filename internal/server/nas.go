@@ -15,6 +15,7 @@ import (
 	"github.com/Mati-l33t/magirack/internal/linuxnas"
 	"github.com/Mati-l33t/magirack/internal/monitor"
 	"github.com/Mati-l33t/magirack/internal/nas"
+	"github.com/Mati-l33t/magirack/internal/pbs"
 	"github.com/Mati-l33t/magirack/internal/store"
 	"github.com/Mati-l33t/magirack/internal/truenas"
 )
@@ -25,6 +26,8 @@ const (
 	nasKeySetting = "nas-key"
 
 	nasTestTimeout = 25 * time.Second
+	// A server for backups looks into every one of them for its list.
+	backupsTimeout = time.Minute
 
 	logLines     = 500
 	mostLogLines = 5000
@@ -53,10 +56,14 @@ func SavedNAS(database *store.Store) ([]monitor.NASDevice, error) {
 }
 
 func clientFor(connection store.NASConnection, key string) (nas.Client, error) {
-	if connection.TrueNAS != nil {
+	switch {
+	case connection.TrueNAS != nil:
 		return truenas.New(*connection.TrueNAS)
+	case connection.Backup != nil:
+		return pbs.New(*connection.Backup)
+	default:
+		return linuxnas.New(*connection.Program, key)
 	}
-	return linuxnas.New(*connection.Program, key)
 }
 
 // nasInfo never contains a private key.
@@ -64,9 +71,11 @@ type nasInfo struct {
 	ID   int           `json:"id"`
 	Kind store.NASKind `json:"kind"`
 	// TrueNAS is true when it is read over its API, without a program on the server.
-	TrueNAS   bool     `json:"trueNAS"`
+	TrueNAS bool `json:"trueNAS"`
+	// Backup is true for a Proxmox Backup Server.
+	Backup    bool     `json:"backup"`
 	Addresses []string `json:"addresses"`
-	// User and Fingerprint are only known for TrueNAS.
+	// User and Fingerprint are only known for a server that is read over its API.
 	User        string `json:"user"`
 	Fingerprint string `json:"fingerprint"`
 	// System, Name and Version are empty until the first report.
@@ -105,11 +114,16 @@ func (s *Server) nasServers(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) describeNAS(server store.NASServer) nasInfo {
 	info := nasInfo{ID: server.ID, Kind: server.Kind}
-	if api := server.Connection.TrueNAS; api != nil {
-		info.TrueNAS, info.User, info.Fingerprint = true, api.User, api.Fingerprint
-		info.Addresses = []string{strings.TrimSuffix(strings.TrimPrefix(api.URL, "https://"), ":443")}
-	} else {
-		info.Addresses = server.Connection.Program.Addresses
+	address, fingerprint := server.Connection.API()
+	info.Fingerprint = fingerprint
+	info.Addresses = []string{strings.TrimSuffix(strings.TrimPrefix(address, "https://"), ":443")}
+	switch connection := server.Connection; {
+	case connection.TrueNAS != nil:
+		info.TrueNAS, info.User = true, connection.TrueNAS.User
+	case connection.Backup != nil:
+		info.Backup, info.User = true, connection.Backup.TokenID
+	default:
+		info.Addresses = connection.Program.Addresses
 	}
 	if current := s.Monitor.NAS(server.ID); current != nil {
 		info.System, info.Name, info.Version, info.Problem = current.System, current.Name, current.Version, current.Problem
@@ -279,10 +293,59 @@ func (s *Server) connectTrueNAS(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusBadRequest, failure{err.Error()})
 		return
 	}
-	if api.Fingerprint == "" {
-		fingerprint, trusted, err := certificate.Probe(r.Context(), api.URL)
+	s.connectAPI(w, r, store.NASConnection{TrueNAS: &api}, client, form.Server, explainTrueNAS)
+}
+
+// backupForm has either the code from the setup commands or the details.
+type backupForm struct {
+	Code string
+
+	Address string
+	TokenID string
+	Secret  string
+	// Fingerprint is the certificate that the owner has checked.
+	Fingerprint string
+
+	// Server is the number of a connected server that this one replaces.
+	Server *int
+}
+
+func (f backupForm) connection() (pbs.Connection, error) {
+	if f.Code != "" {
+		return pbs.ParseCode(f.Code)
+	}
+	address, err := pbs.ParseAddress(f.Address)
+	return pbs.Connection{
+		URL: address, TokenID: strings.TrimSpace(f.TokenID), Secret: strings.TrimSpace(f.Secret), Fingerprint: f.Fingerprint,
+	}, err
+}
+
+// connectBackupServer connects a Proxmox Backup Server.
+func (s *Server) connectBackupServer(w http.ResponseWriter, r *http.Request) {
+	var form backupForm
+	if !s.readForm(w, r, &form) {
+		return
+	}
+	api, err := form.connection()
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, failure{err.Error()})
+		return
+	}
+	client, err := pbs.New(api)
+	if err != nil {
+		s.reply(w, http.StatusBadRequest, failure{err.Error()})
+		return
+	}
+	s.connectAPI(w, r, store.NASConnection{Backup: &api}, client, form.Server, explainBackupServer)
+}
+
+// connectAPI tests and saves a server with an API of its own. Without a
+// fingerprint, the owner first has to look at a certificate that nobody has signed.
+func (s *Server) connectAPI(w http.ResponseWriter, r *http.Request, connection store.NASConnection, client nas.Client, replaces *int, explain func(error) string) {
+	if address, fingerprint := connection.API(); fingerprint == "" {
+		fingerprint, trusted, err := certificate.Probe(r.Context(), address)
 		if err != nil {
-			s.reply(w, http.StatusBadGateway, failure{explainTrueNAS(nas.ErrUnreachable)})
+			s.reply(w, http.StatusBadGateway, failure{explain(nas.ErrUnreachable)})
 			return
 		}
 		if !trusted {
@@ -291,18 +354,17 @@ func (s *Server) connectTrueNAS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := testNAS(r.Context(), client); err != nil {
-		s.Log.Warn("connecting to TrueNAS failed", "error", err)
-		s.reply(w, http.StatusBadGateway, failure{explainTrueNAS(err)})
+		s.Log.Warn("connecting to "+client.System()+" failed", "error", err)
+		s.reply(w, http.StatusBadGateway, failure{explain(err)})
 		return
 	}
-	connection := store.NASConnection{TrueNAS: &api}
 	// An address that is connected already can lead to another server by now.
 	known, err := s.connectedNAS(func(server store.NASServer) bool { return server.Connection.Identity() == connection.Identity() })
 	switch {
 	case err != nil:
 		s.internalError(w, err)
-	case form.Server != nil:
-		s.moveNAS(w, *form.Server, store.KindNAS, connection, client)
+	case replaces != nil:
+		s.moveNAS(w, *replaces, store.KindNAS, connection, client)
 	case known != nil:
 		s.moveNAS(w, known.ID, store.KindNAS, connection, client)
 	default:
@@ -349,14 +411,16 @@ func (s *Server) moveNAS(w http.ResponseWriter, id int, kind store.NASKind, conn
 // keepsIdentity tells whether a server has proved to be the one from before.
 // Another one must not get the key for control.
 func keepsIdentity(before, now store.NASConnection) bool {
-	if before.TrueNAS == nil || now.TrueNAS == nil {
+	addressBefore, fingerprintBefore := before.API()
+	address, fingerprint := now.API()
+	if addressBefore == "" || address == "" {
 		return before.Identity() == now.Identity()
 	}
-	if before.TrueNAS.Fingerprint != now.TrueNAS.Fingerprint {
+	if fingerprintBefore != fingerprint || (before.TrueNAS == nil) != (now.TrueNAS == nil) {
 		return false
 	}
 	// Without a fingerprint, the certificate only proves who has the address.
-	return now.TrueNAS.Fingerprint != "" || before.TrueNAS.URL == now.TrueNAS.URL
+	return fingerprint != "" || addressBefore == address
 }
 
 func (s *Server) addNAS(w http.ResponseWriter, kind store.NASKind, connection store.NASConnection, client nas.Client) {
@@ -420,6 +484,35 @@ func explainTrueNAS(err error) string {
 		return "The key works, but it may not read anything. The user needs the role Readonly Admin."
 	default:
 		return "TrueNAS does not answer at this address. Check the address, the port and the firewall."
+	}
+}
+
+func explainBackupServer(err error) string {
+	switch {
+	case errors.Is(err, nas.ErrIdentity):
+		return "The certificate does not match. Run the commands again on the right server."
+	case errors.Is(err, nas.ErrUnauthorized):
+		return "Proxmox Backup Server does not accept this token. Check the token ID and the secret."
+	case errors.Is(err, nas.ErrReport):
+		return "The token works, but it may not read everything. The user and the token both need the role Audit on the path /."
+	default:
+		return "Proxmox Backup Server does not answer at this address. Check the address, the port and the firewall."
+	}
+}
+
+// nasBackups lists what is on a server that keeps backups.
+func (s *Server) nasBackups(w http.ResponseWriter, r *http.Request, id int) {
+	ctx, cancel := context.WithTimeout(r.Context(), backupsTimeout)
+	defer cancel()
+	list, err := s.Monitor.NASBackups(ctx, id)
+	switch {
+	case errors.Is(err, monitor.ErrNoBackups):
+		s.reply(w, http.StatusNotFound, failure{err.Error()})
+	case err != nil:
+		s.Log.Error("reading the list of backups", "error", err)
+		s.reply(w, http.StatusBadGateway, failure{"The server does not send the list of its backups at the moment"})
+	default:
+		s.reply(w, http.StatusOK, list)
 	}
 }
 

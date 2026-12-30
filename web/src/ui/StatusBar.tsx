@@ -8,6 +8,7 @@ import { useRelease } from '../state/release'
 import { isServer, openSettings } from '../state/route'
 import { useIsOwner } from '../state/session'
 import { useTelemetry } from '../state/telemetry'
+import { RackSwitch } from './RackSwitch'
 import { moment } from './format'
 import { CloseIcon, HeatIcon } from './icons'
 
@@ -90,6 +91,7 @@ export function StatusBar() {
         </p>
       )}
       {!beside && <UpdateNotice />}
+      <RackSwitch />
     </footer>
   )
 }

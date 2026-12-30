@@ -1,4 +1,4 @@
-import { DEMO_UPDATES, demoSeenDevices, sampleDemo, setDemoPower, setDemoProfile, setDemoSigns } from './demo'
+import { DEMO_UPDATES, demoSeenDevices, sampleDemo, setDemoPower, setDemoProfile, setDemoSaving, setDemoSigns } from './demo'
 import {
   addDemoTarget,
   changeDemoTarget,
@@ -10,6 +10,7 @@ import {
   saveDemoHeartbeat,
   unmuteDemoAlert,
 } from './demoAlerts'
+import { BACKUP_SYSTEM, demoBackupList } from './demoBackups'
 import { demoFirewallLog, demoPackets, demoPacketTotals } from './demoFirewall'
 import { demoLog, demoStops } from './demoLog'
 import { setDemoNasPower, setDemoNasProfile } from './demoNas'
@@ -67,8 +68,8 @@ function recordedValues({ hosts, nasServers, dockers, firewall, ups, websites }:
 }
 
 function backupResults(guest: Guest) {
-  return pastTasks(guest, now())
-    .filter(({ label }) => label === 'Backup')
+  return [...(started.get(guest.key) ?? []), ...pastTasks(guest, now())]
+    .filter(({ label, status }) => label === 'Backup' && status !== 'running')
     .map(({ id, startedAt, duration, status, output }): BackupResult => ({
       taskId: id,
       startedAt,
@@ -94,6 +95,7 @@ function backups(id: string): Backups {
         name: guest.name,
         kind: guest.kind,
         scheduled: true,
+        running: guest.saving ?? false,
         last: results[0] ?? null,
         lastSuccess: results.find(({ ok }) => ok) ?? null,
       }
@@ -145,6 +147,16 @@ async function powerGuest(_host: string, key: string, action: PowerAction) {
   started.set(key, [{ ...task, duration: seconds, status: 'ok', output: [...task.output, 'TASK OK'] }, ...earlier])
 }
 
+async function backupGuest(key: string) {
+  const { label, seconds } = powerTask('backup')
+  const task: DemoTask = { id: `${key}-${now()}`, label, startedAt: now(), duration: null, user: 'demo', status: 'running', output: ['INFO: creating archive'] }
+  const finished: DemoTask = { ...task, duration: seconds, status: 'ok', output: [...task.output, 'INFO: archive file size: 1.38GB', 'TASK OK'] }
+  const others = () => (started.get(key) ?? []).filter(({ id }) => id !== task.id)
+  started.set(key, [task, ...others()])
+  setDemoSaving(key, now() + seconds)
+  void wait(seconds).then(() => started.set(key, [finished, ...others()]))
+}
+
 const refuse = async () => {
   throw new Error('This is not possible in the demo')
 }
@@ -152,7 +164,7 @@ const refuse = async () => {
 function nasConnections(): NasInfo {
   const { nasServers, dockers } = sampleDemo(now())
   const describe = (kind: NasKind) => ({ id, system = '', name, version, problem }: NasStatus) => ({
-    id, kind, trueNAS: false, addresses: [`192.0.2.${20 + id}`], user: '', fingerprint: '', system, name, version, problem,
+    id, kind, trueNAS: false, backup: system === BACKUP_SYSTEM, addresses: [`192.0.2.${20 + id}`], user: '', fingerprint: '', system, name, version, problem,
   })
   return { commands: '', servers: [...nasServers.map(describe('nas')), ...dockers.map(describe('docker'))] }
 }
@@ -243,6 +255,8 @@ export const demoSource: Source = {
   nasStops: async () => demoStops(now()),
   connectNas: refuse,
   connectTrueNas: refuse,
+  connectBackupServer: refuse,
+  nasBackups: async () => demoBackupList(now()),
   disconnectNas: refuse,
   snmp: refuse,
   connectSnmp: refuse,
@@ -260,6 +274,7 @@ export const demoSource: Source = {
   packetTotals: async () => demoPacketTotals(now()),
   firewallLog: async (query, topic) => demoFirewallLog(query, topic, now()),
   powerGuest,
+  backupGuest,
   powerNasItem: async (item, action) => {
     await wait(powerTask(action).seconds)
     setDemoNasPower(item, endsRunning(action))

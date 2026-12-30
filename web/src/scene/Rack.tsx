@@ -1,9 +1,9 @@
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Mesh, MeshBasicMaterial } from 'three'
-import { useApp } from '../state/app'
-import { useComputers } from '../state/computers'
-import { useNasServers } from '../state/nas'
+import type { DeviceId } from '../data/types'
+import { isComputer } from '../state/computers'
+import { isNas } from '../state/route'
 import { lightsProgress } from '../state/themeChange'
 import { Back } from './Back'
 import { ConsoleDrawer } from './ConsoleDrawer'
@@ -16,7 +16,8 @@ import { usePart } from './parts'
 import type { Position } from './parts'
 import { InstancedPart, PartMesh } from './PartMesh'
 import { breath, climbed, power } from './power'
-import { useRackPlan } from './rackLayout'
+import { useRackRow } from './rackLayout'
+import type { RackPlan } from './rackLayout'
 import { Server } from './Server'
 import { RACK, useSkin } from './skin'
 import { Ups } from './Ups'
@@ -82,21 +83,21 @@ function EdgeLighting({ height: rackHeight }: { height: number }) {
   ))
 }
 
-export function Rack() {
+function Machine({ id, y }: { id: DeviceId; y: number }) {
+  if (id === 'switch') return <Switch y={y} />
+  if (id === 'firewall') return <Firewall y={y} />
+  if (id === 'ups') return <Ups y={y} />
+  return isComputer(id) ? <Server id={id} y={y} /> : isNas(id) && <Nas id={id} y={y} />
+}
+
+function Rack({ plan, first }: { plan: RackPlan; first: boolean }) {
   const frame = usePart('rack')
   const { blank } = usePart('blank')
-  const { firewall, switch: hasSwitch, ups } = useApp((state) => state.integrations)
-  const servers = useComputers()
-  const nasServers = useNasServers()
-  const { units, height, heights, blanks } = useRackPlan()
+  const { x, units, height, devices, heights, blanks } = plan
   const blankPositions = useMemo(() => blanks.map((unit): Position => [0, unit * UNIT, 0]), [blanks])
 
-  useLayoutEffect(() => {
-    power.height = height
-  }, [height])
-
   return (
-    <group name={RACK}>
+    <group position-x={x}>
       <PartMesh pieces={frame.base} />
       <group position={[0, height, 0]}>
         <PartMesh pieces={frame.top} />
@@ -104,19 +105,28 @@ export function Rack() {
       <Posts units={units} />
       <EdgeLighting height={height} />
       <InstancedPart pieces={blank} positions={blankPositions} />
-      <Nameplate place={blanks.includes(0) ? 'panel' : 'frame'} />
-      <ConsoleDrawer y={heights.console} />
-      {hasSwitch && <Switch y={heights.switch} />}
-      {servers.map((id) => (
-        <Server key={id} id={id} y={heights[id]} />
+      {first && <Nameplate place={blanks.includes(0) ? 'panel' : 'frame'} />}
+      {heights.console !== undefined && <ConsoleDrawer y={heights.console} />}
+      {devices.map((id) => (
+        <Machine key={id} id={id} y={heights[id] ?? 0} />
       ))}
-      {firewall && <Firewall y={heights.firewall} />}
-      {nasServers.map((id) => (
-        <Nas key={id} id={id} y={heights[id]} />
+      <Back plan={plan} />
+    </group>
+  )
+}
+
+/** The rack, or two of them next to each other, with the cables between the devices. */
+export function Racks() {
+  const { racks, height } = useRackRow()
+  useLayoutEffect(() => {
+    power.height = height
+  }, [height])
+  return (
+    <group name={RACK}>
+      {racks.map((plan, index) => (
+        <Rack key={index} plan={plan} first={index === 0} />
       ))}
-      {ups && <Ups y={heights.ups} />}
-      <Back />
-      <Cabling heights={heights} />
+      <Cabling />
     </group>
   )
 }

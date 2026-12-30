@@ -1,4 +1,4 @@
-import type { PowerAction } from '../data/types'
+import type { Order } from '../state/control'
 
 const number = (value: number, digits = 0) =>
   value.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -73,9 +73,10 @@ export function ago(seconds: number) {
   return days === 1 ? 'yesterday' : `${days} days ago`
 }
 
-export const PENDING_LABEL: Record<PowerAction, string> = {
+export const PENDING_LABEL: Record<Order, string> = {
   start: 'Starting',
   shutdown: 'Shutting down',
   reboot: 'Restarting',
   stop: 'Stopping',
+  backup: 'Backing up',
 }

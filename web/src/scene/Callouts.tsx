@@ -4,24 +4,26 @@ import { useConsoleScreen } from '../state/consoleScreen'
 import { useTelemetry } from '../state/telemetry'
 import layout from './layout.json'
 import { usePin } from './pins'
-import { sizeOf, useRackPlan } from './rackLayout'
+import { sizeOf, useRackRow } from './rackLayout'
+import { useRackInView } from './rackView'
 import { useNames } from './useNames'
 import { useSelection } from './useSelection'
 
 const { innerWidth, postWidth } = layout.rack
 const EDGE = innerWidth / 2 + postWidth - 0.05
 
-function Callout({ id, name, y }: { id: DeviceId; name: string; y: number }) {
+function Callout({ id, name, x, y, left }: { id: DeviceId; name: string; x: number; y: number; left: boolean }) {
   const select = useApp((state) => state.select)
   const setHovered = useApp((state) => state.setHovered)
   const hovered = useApp((state) => state.hovered === id)
-  const pin = usePin(EDGE, y, 0.05)
+  const pin = usePin(x + (left ? -EDGE : EDGE), y, 0.05)
   return (
     <button
       ref={pin}
       type="button"
       className="callout"
       data-hovered={hovered}
+      data-side={left ? 'left' : 'right'}
       onClick={() => {
         setHovered(null)
         select(id)
@@ -35,8 +37,8 @@ function Callout({ id, name, y }: { id: DeviceId; name: string; y: number }) {
 }
 
 /** Name above the device under the pointer. */
-function Tag({ name, y }: { name: string; y: number }) {
-  const pin = usePin(0, y, 0.1)
+function Tag({ name, x, y }: { name: string; x: number; y: number }) {
+  const pin = usePin(x, y, 0.1)
   return (
     <span ref={pin} className="tag">
       {name}
@@ -51,13 +53,18 @@ export function Callouts() {
   const { locked, selected, beside, closeUp } = useSelection()
   const known = useTelemetry(({ ready, problem }) => ready || problem !== null)
   const drawn = useConsoleScreen((state) => state.ready)
-  const { heights } = useRackPlan()
+  const { racks, places } = useRackRow()
+  const inView = useRackInView()
   const names = useNames()
   if (!drawn || !known || locked || closeUp) return null
   if (wanted && !beside) {
-    return names.map(([id, name]) => <Callout key={id} id={id} name={name} y={heights[id] + sizeOf(id).height / 2} />)
+    return names.map(([id, name]) => {
+      const place = places[id]
+      if (!place || (inView !== null && inView !== place.rack)) return null
+      return <Callout key={id} id={id} name={name} x={place.x} y={place.y + sizeOf(id).height / 2} left={racks.length > 1 && place.rack === 0} />
+    })
   }
   return names
     .filter(([id]) => id === hovered && id !== selected)
-    .map(([id, name]) => <Tag key={id} name={name} y={heights[id] + sizeOf(id).height} />)
+    .map(([id, name]) => <Tag key={id} name={name} x={places[id]?.x ?? 0} y={(places[id]?.y ?? 0) + sizeOf(id).height} />)
 }

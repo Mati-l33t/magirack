@@ -19,6 +19,10 @@ const (
 	detailsRetry  = time.Minute
 	backupHistory = 35 * 24 * time.Hour
 	backupTasks   = 200
+	// A running backup is looked at more often.
+	backupWatch = 10 * time.Second
+	// firstLook gives Proxmox the time to begin.
+	firstLook = 3 * time.Second
 )
 
 // details change slowly and are refreshed on their own schedule. The slices
@@ -34,6 +38,9 @@ type details struct {
 	plan           *backupPlan
 	// backupTasks are the backups of the last weeks by the ID of their task.
 	backupTasks map[string]backupTask
+	// backupsAt is when to look at the backups again, before their usual time. It is zero
+	// while no backup runs.
+	backupsAt time.Time
 	// identity and fingerprint belong to the certificates of the server.
 	identity, fingerprint string
 }
@@ -49,12 +56,19 @@ type backupTask struct {
 	// ended is false when more results may follow.
 	ended   bool
 	results map[int]BackupResult
+	// saving is the guest that a running task is for. It is zero for a job with several
+	// guests, because nobody follows its log that closely.
+	saving int
+	// orderedAt is set for a backup that MagiRack has just started, until Proxmox lists it.
+	orderedAt time.Time
 }
 
 type chore struct {
 	name  string
 	every time.Duration
 	run   func(ctx context.Context, host Host) error
+	// early tells when to run it before its time. It can be nil.
+	early func(host Host) bool
 	due   time.Time
 	last  string
 }
@@ -64,7 +78,7 @@ func (m *Monitor) chores() []*chore {
 		{name: "addresses", every: 2 * time.Minute, run: m.refreshAddresses},
 		{name: "stopped guests", every: time.Minute, run: m.refreshStopped},
 		{name: "certificates", every: time.Hour, run: m.refreshIdentity},
-		{name: "backups", every: 5 * time.Minute, run: m.refreshBackups},
+		{name: "backups", every: 5 * time.Minute, run: m.refreshBackups, early: m.expectsBackup},
 		{name: "services", every: 10 * time.Minute, run: m.refreshServices},
 		{name: "ZFS pools", every: 5 * time.Minute, run: m.refreshPools},
 		{name: "updates", every: time.Hour, run: m.refreshUpdates},
@@ -101,7 +115,8 @@ func (m *Monitor) refreshDetails() {
 // perform does what is due on one server.
 func (m *Monitor) perform(chores []*chore, host Host) {
 	for _, chore := range chores {
-		if time.Now().Before(chore.due) || m.ctx.Err() != nil {
+		early := chore.early != nil && chore.early(host)
+		if !early && time.Now().Before(chore.due) || m.ctx.Err() != nil {
 			continue
 		}
 		err := chore.run(m.ctx, host)
@@ -243,6 +258,9 @@ func diskHealth(disk proxmox.Disk) Health {
 }
 
 func (m *Monitor) refreshBackups(ctx context.Context, host Host) error {
+	started := time.Now()
+	// When something goes wrong, the next try is not early.
+	m.change(host, func(d *details) { d.backupsAt = time.Time{} })
 	client := m.api()
 	jobs, err := client.BackupJobs(ctx)
 	if err != nil {
@@ -271,14 +289,69 @@ func (m *Monitor) refreshBackups(ctx context.Context, host Host) error {
 			if err != nil {
 				return err
 			}
-			entry = backupTask{task.EndedAt.Valid, backupResults(task.ID, task.StartedAt.Value, lines)}
+			entry = readBackupTask(task, lines)
 		}
 		found[task.ID] = entry
 	}
 	m.change(host, func(d *details) {
+		watch := backupWatch
+		for id, task := range d.backupTasks {
+			if _, listed := found[id]; !listed && task.orderedAt.After(started) {
+				found[id], watch = task, firstLook
+			}
+		}
 		d.plan, d.backupTasks = &backupPlan{backupJobs(jobs, host.Name), uncovered}, found
+		for _, task := range found {
+			if !task.ended && task.saving != 0 {
+				d.backupsAt = time.Now().Add(watch)
+			}
+		}
 	})
 	return nil
+}
+
+// expectsBackup tells whether a running backup should be looked at again.
+func (m *Monitor) expectsBackup(host Host) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current := m.nodes[host.Name]
+	return current != nil && !current.details.backupsAt.IsZero() && time.Now().After(current.details.backupsAt)
+}
+
+// FollowBackup remembers a backup that was just started, before Proxmox lists it.
+func (m *Monitor) FollowBackup(node string, guest int, task string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current := m.nodes[node]
+	if current == nil {
+		return
+	}
+	tasks := maps.Clone(current.details.backupTasks)
+	if tasks == nil {
+		tasks = map[string]backupTask{}
+	}
+	now := time.Now()
+	tasks[task] = backupTask{saving: guest, orderedAt: now}
+	current.details.backupTasks, current.details.backupsAt = tasks, now.Add(firstLook)
+}
+
+// Saving tells whether a backup of the guest is running.
+func (m *Monitor) Saving(guest int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.saving(guest)
+}
+
+// saving needs the lock to be held.
+func (m *Monitor) saving(guest int) bool {
+	for _, current := range m.nodes {
+		for _, task := range current.details.backupTasks {
+			if !task.ended && task.saving == guest {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // backups needs the lock to be held. It returns nil until the server has told
@@ -306,6 +379,7 @@ func (m *Monitor) backups(host Host) *Backups {
 	for index, guest := range host.Guests {
 		guests[index] = GuestBackup{
 			Key: guest.Key, ID: guest.ID, Name: guest.Name, Kind: guest.Kind, Scheduled: !slices.Contains(plan.uncovered, guest.ID),
+			Running: m.saving(guest.ID),
 		}
 		if result, found := last[guest.ID]; found {
 			guests[index].Last = &result

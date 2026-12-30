@@ -135,7 +135,7 @@ const DEVICES: Section[] = [
   {
     id: 'nas',
     name: 'NAS',
-    detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, with disks, RAID and apps',
+    detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, and Proxmox Backup Server',
     several: true,
     body: NasSettings,
   },

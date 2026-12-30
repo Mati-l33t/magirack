@@ -8,7 +8,7 @@ import { useTelemetry } from '../../../state/telemetry'
 import { useAttention } from '../../../state/useAttention'
 import { AppIcon } from '../../AppIcon'
 import { AttentionList } from '../../Attention'
-import { bytes, duration, megabits, PENDING_LABEL, percent } from '../../format'
+import { ago, bytes, count, duration, megabits, PENDING_LABEL, percent } from '../../format'
 import { Facts } from '../../Facts'
 import { UpdateIcon } from '../../icons'
 import { Meter } from '../../Meter'
@@ -185,7 +185,14 @@ export function NasOverview() {
             value={percent(nas.memoryUsed / (nas.memoryTotal || 1))}
             ratio={nas.memoryUsed / (nas.memoryTotal || 1)}
           />
-          <Facts items={[['Uptime', duration(nas.uptime)]]} />
+          <Facts
+            items={[
+              ['Uptime', duration(nas.uptime)],
+              ['Machines', nas.backups ? count(nas.backups.machines) : null],
+              ['Backups', nas.backups ? count(nas.backups.count) : null],
+              ['Latest backup', nas.backups ? (nas.backups.newest === null ? 'None' : ago(nas.backups.newest)) : null],
+            ]}
+          />
         </div>
       </div>
       {isNas(id) && containers}

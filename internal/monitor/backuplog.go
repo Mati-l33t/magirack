@@ -3,7 +3,10 @@ package monitor
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/Mati-l33t/magirack/internal/proxmox"
 )
 
 // BackupResult is the outcome for one guest, read from the log of a backup task.
@@ -71,6 +74,26 @@ func splitBackupLog(lines []string) []backupSection {
 		current.to = index + 1
 	}
 	return sections
+}
+
+// readBackupTask finds out what a backup task did.
+func readBackupTask(task proxmox.Task, lines []string) backupTask {
+	entry := backupTask{ended: task.EndedAt.Valid, results: backupResults(task.ID, task.StartedAt.Value, lines)}
+	// Only a task for a single guest has a subject.
+	guest, err := strconv.Atoi(task.Subject)
+	single := err == nil
+	if !entry.ended {
+		if single {
+			entry.saving = guest
+		}
+		return entry
+	}
+	// A task can fail before it gets to the guest, or be stopped by somebody.
+	if _, found := entry.results[guest]; single && !found && task.Status != "OK" && !strings.HasPrefix(task.Status, "WARNINGS") {
+		duration := task.EndedAt.Value - task.StartedAt.Value
+		entry.results[guest] = BackupResult{TaskID: task.ID, StartedAt: task.StartedAt.Value, Duration: &duration, Error: task.Status}
+	}
+	return entry
 }
 
 // backupResults converts a log to results. The log has local times without a

@@ -29,8 +29,11 @@ func (c *Control) nasControllers() (map[int]nas.Controller, error) {
 }
 
 func controllerFor(server store.NASServer) (nas.Controller, error) {
-	if server.Connection.TrueNAS == nil {
+	if server.Connection.Program != nil {
 		return linuxnas.NewController(*server.Connection.Program, server.Control.Key)
+	}
+	if server.Connection.TrueNAS == nil {
+		return nil, ErrNothing
 	}
 	var key truenas.Key
 	if server.Control.TrueNAS != nil {

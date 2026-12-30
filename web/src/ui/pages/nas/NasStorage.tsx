@@ -1,11 +1,17 @@
 import type { DiskArray, NasDisk } from '../../../data/types'
-import { TRUENAS, useNas, useNasSystem } from '../../../state/nas'
+import { BACKUP_SERVER, TRUENAS, useNas, useNasSystem } from '../../../state/nas'
 import { bytes, count, degrees, percent } from '../../format'
 import { Meter } from '../../Meter'
 
 const HOURS_PER_YEAR = 8766
 const KINDS: Record<string, string> = { ssd: 'SSD', hdd: 'Hard disk', nvme: 'NVMe SSD' }
-const FILE_SYSTEMS: Record<string, string> = { btrfs: 'Btrfs', mergerfs: 'Pool (mergerfs)', ntfs3: 'NTFS', xfs: 'XFS', zfs: 'ZFS' }
+const FILE_SYSTEMS: Record<string, string> = { datastore: 'Datastore', 'datastore on the same disk': 'Datastore on the same disk', btrfs: 'Btrfs', mergerfs: 'Pool (mergerfs)', ntfs3: 'NTFS', xfs: 'XFS', zfs: 'ZFS' }
+
+/** Where the health of the disks comes from, when MagiRack has no program on the server. */
+const DISK_NOTES: Record<string, string> = {
+  [TRUENAS]: 'TrueNAS watches the disks itself. A disk is healthy when its pool has no trouble with it and there is no warning about it.',
+  [BACKUP_SERVER]: 'Proxmox Backup Server reads the health from the disks. It tells nothing about their temperature and age.',
+}
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
@@ -112,11 +118,7 @@ export function NasStorage() {
             <h3>Disks</h3>
           </div>
           <DiskTable disks={disks} />
-          <p className="note">
-            {system === TRUENAS
-              ? 'TrueNAS watches the disks itself. A disk is healthy when its pool has no trouble with it and there is no warning about it.'
-              : 'Health and temperature are read every 30 minutes, and never from a sleeping disk.'}
-          </p>
+          <p className="note">{DISK_NOTES[system] ?? 'Health and temperature are read every 30 minutes, and never from a sleeping disk.'}</p>
         </section>
       )}
     </>

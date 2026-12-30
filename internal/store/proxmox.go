@@ -20,14 +20,15 @@ type ProxmoxServer struct {
 	Connection *proxmox.Connection
 	// Members are the servers of the cluster that were seen last.
 	Members []proxmox.Member
-	// Power and Consoles are nil while the owner does not allow them.
+	// Power, Consoles and Backups are nil while the owner does not allow them.
 	Power    *proxmox.Token
 	Consoles *proxmox.Token
+	Backups  *proxmox.BackupKey
 }
 
 // ProxmoxServers lists all servers, including the disconnected ones.
 func (s *Store) ProxmoxServers() ([]ProxmoxServer, error) {
-	rows, err := s.db.Query("SELECT id, identity, connection, members, power_token, console_token FROM proxmox_servers ORDER BY id")
+	rows, err := s.db.Query("SELECT id, identity, connection, members, power_token, console_token, backup_key FROM proxmox_servers ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -35,9 +36,9 @@ func (s *Store) ProxmoxServers() ([]ProxmoxServer, error) {
 	var servers []ProxmoxServer
 	for rows.Next() {
 		var server ProxmoxServer
-		var connection, power, consoles sql.NullString
+		var connection, power, consoles, backups sql.NullString
 		var members string
-		if err := rows.Scan(&server.ID, &server.Identity, &connection, &members, &power, &consoles); err != nil {
+		if err := rows.Scan(&server.ID, &server.Identity, &connection, &members, &power, &consoles, &backups); err != nil {
 			return nil, err
 		}
 		err := errors.Join(
@@ -45,6 +46,7 @@ func (s *Store) ProxmoxServers() ([]ProxmoxServer, error) {
 			decode(connection, &server.Connection),
 			decode(power, &server.Power),
 			decode(consoles, &server.Consoles),
+			decode(backups, &server.Backups),
 		)
 		if err != nil {
 			return nil, err
@@ -88,9 +90,13 @@ func (s *Store) SaveProxmoxServer(server ProxmoxServer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	backups, err := encode(server.Backups)
+	if err != nil {
+		return 0, err
+	}
 	id := sql.NullInt64{Int64: int64(server.ID), Valid: server.ID != 0}
-	result, err := s.db.Exec("INSERT OR REPLACE INTO proxmox_servers VALUES (?, ?, ?, ?, ?, ?)",
-		id, server.Identity, connection, members, power, consoles)
+	result, err := s.db.Exec("INSERT OR REPLACE INTO proxmox_servers VALUES (?, ?, ?, ?, ?, ?, ?)",
+		id, server.Identity, connection, members, power, consoles, backups)
 	if err != nil {
 		return 0, err
 	}
@@ -118,16 +124,21 @@ func (s *Store) SaveProxmoxMembers(id int, identity string, members []proxmox.Me
 
 // SaveProxmoxPower allows starting and stopping guests, or forbids it without a token.
 func (s *Store) SaveProxmoxPower(id int, token *proxmox.Token) error {
-	return s.saveToken("UPDATE proxmox_servers SET power_token = ? WHERE id = ?", id, token)
+	return saveKey(s, "UPDATE proxmox_servers SET power_token = ? WHERE id = ?", id, token)
 }
 
 // SaveProxmoxConsoles allows opening consoles, or forbids it without a token.
 func (s *Store) SaveProxmoxConsoles(id int, token *proxmox.Token) error {
-	return s.saveToken("UPDATE proxmox_servers SET console_token = ? WHERE id = ?", id, token)
+	return saveKey(s, "UPDATE proxmox_servers SET console_token = ? WHERE id = ?", id, token)
 }
 
-func (s *Store) saveToken(statement string, id int, token *proxmox.Token) error {
-	encoded, err := encode(token)
+// SaveProxmoxBackups allows making backups, or forbids it without a key.
+func (s *Store) SaveProxmoxBackups(id int, key *proxmox.BackupKey) error {
+	return saveKey(s, "UPDATE proxmox_servers SET backup_key = ? WHERE id = ?", id, key)
+}
+
+func saveKey[T any](s *Store, statement string, id int, key *T) error {
+	encoded, err := encode(key)
 	if err != nil {
 		return err
 	}
@@ -137,6 +148,6 @@ func (s *Store) saveToken(statement string, id int, token *proxmox.Token) error 
 
 // DisconnectProxmox forgets every key and keeps the names and links of the guests.
 func (s *Store) DisconnectProxmox(id int) error {
-	_, err := s.db.Exec("UPDATE proxmox_servers SET connection = NULL, members = '[]', power_token = NULL, console_token = NULL WHERE id = ?", id)
+	_, err := s.db.Exec("UPDATE proxmox_servers SET connection = NULL, members = '[]', power_token = NULL, console_token = NULL, backup_key = NULL WHERE id = ?", id)
 	return err
 }

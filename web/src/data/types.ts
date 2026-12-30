@@ -47,6 +47,8 @@ export interface Guest {
   apps: App[]
   /** MagiRack itself runs in this guest. */
   self: boolean
+  /** A backup is made of it right now. */
+  saving?: boolean
 }
 
 export type PowerAction = 'start' | 'shutdown' | 'reboot' | 'stop'
@@ -154,6 +156,15 @@ export interface Pool {
   health: Health
 }
 
+/** What the owner allows for the guests of a server. */
+export interface HostControl {
+  /** Start and stop. */
+  guests: boolean
+  consoles: boolean
+  /** The storage for new backups, or empty when nobody may make any. */
+  backups: string
+}
+
 export interface HostStatus {
   /** Number of the connection and name, as in "1.pve". */
   id: string
@@ -163,7 +174,7 @@ export interface HostStatus {
   /** Name of the cluster, or empty. */
   cluster: string
   /** What the owner allows for the guests of the server. */
-  control: { guests: boolean; consoles: boolean }
+  control: HostControl
   /** Set while the server cannot be reached. The other values are then the last known ones. */
   problem: Problem | null
   model: string
@@ -329,8 +340,66 @@ export interface NasStatus {
   services: Service[]
   containers: Container[]
   machines: Machine[]
+  /** Only for a server that keeps backups. */
+  backups?: BackupState
   /** Set while the NAS cannot be reached. The other values are then the last known ones. */
   problem: Problem | null
+}
+
+/** Sums up a server that keeps backups. */
+export interface BackupState {
+  /** What has backups there. A copy in a second store is the same machine. */
+  machines: number
+  count: number
+  /** Time of the latest backup. */
+  newest: number | null
+  /** Jobs that did not succeed the last time they ran. */
+  failed: string[]
+  /** Stores that cannot be opened. */
+  missing: string[]
+}
+
+export interface BackupStore {
+  name: string
+  note: string
+  used: number
+  size: number
+  /** How many times bigger the backups would be if every one was saved as a whole. */
+  saved: number | null
+  fullAt: number | null
+  /** Why it cannot be opened, or empty. */
+  problem: string
+}
+
+/** All backups of one machine in one store. */
+export interface BackupGroup {
+  store: string
+  namespace: string
+  kind: 'vm' | 'lxc' | 'host'
+  id: string
+  note: string
+  count: number
+  newest: number
+  size: number
+  verified: number
+  /** Checked and found damaged. */
+  broken: number
+}
+
+export interface BackupJob {
+  id: string
+  label: string
+  subject: string
+  startedAt: number
+  duration: number | null
+  status: GuestTask['status']
+  message: string
+}
+
+export interface BackupList {
+  stores: BackupStore[]
+  groups: BackupGroup[]
+  jobs: BackupJob[]
 }
 
 /** One entry of the system log of the NAS, or of the log of an app. */
@@ -373,8 +442,10 @@ export interface NasConnection {
   kind: NasKind
   /** Read over the API of TrueNAS, without a program on the server. */
   trueNAS: boolean
+  /** A Proxmox Backup Server. */
+  backup: boolean
   addresses: string[]
-  /** Only for TrueNAS, like the fingerprint of its certificate. */
+  /** Only for servers that are read over their API, like the fingerprint of the certificate. */
   user: string
   fingerprint: string
   /** Empty until the server has answered. */
@@ -814,8 +885,11 @@ export interface Brand {
   logo: string
 }
 
-/** Changed names. Servers that are left out keep theirs. */
-export type SignChanges = Signs & { servers: Record<string, string>; nas: Record<number, string> }
+/** Number of the rack for devices that are not in the first one. */
+export type RackNumbers = Partial<Record<DeviceId, number>>
+
+/** Changed names and places. Servers and places that are left out stay as they are. */
+export type SignChanges = Signs & { servers: Record<string, string>; nas: Record<number, string>; racks: RackNumbers }
 
 export interface Telemetry {
   time: number
@@ -835,6 +909,7 @@ export interface Telemetry {
   /** Where the owner draws the line, for the scales. */
   limits: { processor: number }
   signs: Signs
+  racks?: RackNumbers
   attention: Attention[]
 }
 
@@ -864,6 +939,9 @@ export type ConnectionForm = { code: string } | { address: string; tokenId: stri
 /** The same for TrueNAS. */
 export type TrueNasForm = { code: string } | { address: string; user: string; key: string; fingerprint: string }
 
+/** The same for Proxmox Backup Server. */
+export type BackupServerForm = { code: string } | { address: string; tokenId: string; secret: string; fingerprint: string }
+
 /** Whether the owner allows something beyond reading. */
 export interface ControlInfo {
   enabled: boolean
@@ -871,6 +949,8 @@ export interface ControlInfo {
   twoFactor: boolean
   /** Commands for the NAS. Empty for Proxmox. */
   commands: string
+  /** Where new backups go. */
+  storage?: string
 }
 
 export interface TwoFactorState {
@@ -926,6 +1006,8 @@ export interface Backups {
     kind: Guest['kind']
     /** Whether a backup job covers the guest. */
     scheduled: boolean
+    /** It is saved right now, and `last` is the one before. */
+    running: boolean
     last: BackupResult | null
     lastSuccess: BackupResult | null
   }[]

@@ -1,18 +1,20 @@
-import type { Guest, GuestTask, PowerAction } from './types'
+import type { Order } from '../state/control'
+import type { Guest, GuestTask } from './types'
 
 export type DemoTask = GuestTask & { output: string[] }
 
 const HOUR = 3600
 const DAY = 86_400
 
-const POWER_TASKS: Record<PowerAction, { label: string; seconds: number }> = {
+const POWER_TASKS: Record<Order, { label: string; seconds: number }> = {
   start: { label: 'Start', seconds: 2.5 },
   shutdown: { label: 'Shut down', seconds: 3.5 },
   reboot: { label: 'Restart', seconds: 5 },
   stop: { label: 'Force stop', seconds: 1 },
+  backup: { label: 'Backup', seconds: 8 },
 }
 
-export const powerTask = (action: PowerAction) => POWER_TASKS[action]
+export const powerTask = (action: Order) => POWER_TASKS[action]
 
 function backup(guest: Guest, startedAt: number, failed: boolean): DemoTask {
   const gigabytes = (guest.diskUsed ?? 0) / 1024 ** 3

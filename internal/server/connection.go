@@ -187,7 +187,7 @@ func (s *Server) save(id int, found inspected) error {
 		case known.ID == id:
 			if (known.Identity == "" || known.Identity == server.Identity) && sameCertificate(known, *server.Connection) {
 				// Only the key for reading is new, so the ones for control still fit.
-				server.Power, server.Consoles = known.Power, known.Consoles
+				server.Power, server.Consoles, server.Backups = known.Power, known.Consoles, known.Backups
 			}
 		case known.Connection != nil:
 			if sameServer(known, found) {

@@ -791,6 +791,21 @@ code, .mono {
   pointer-events: auto;
 }
 
+/* At the left one of two racks everything is the other way round. */
+.callout[data-side='left'] {
+  flex-direction: row-reverse;
+  clip-path: inset(-6px 0 -6px 100%);
+  transform: translate(calc(2.5px - 100%), -50%);
+}
+
+.callout[data-side='left']::before {
+  scale: -1 1;
+}
+
+.callout[data-side='left'][data-shown='true'] {
+  clip-path: inset(-6px 0 -6px -12px);
+}
+
 .callout[data-hovered='true']::before {
   width: 76px;
 }
@@ -816,7 +831,18 @@ code, .mono {
   pointer-events: auto;
 }
 
-.notice, .heat-scale, .look-inside {
+/* Goes from one rack to the other on upright windows. */
+.statusbar:has(.rack-switch) {
+  right: var(--edge);
+}
+
+.rack-switch {
+  min-width: 200px;
+  justify-self: center;
+  pointer-events: auto;
+}
+
+.notice, .heat-scale, .look-inside, .rack-switch {
   border-radius: 12px;
   background: var(--surface);
   backdrop-filter: blur(14px);
@@ -2133,6 +2159,23 @@ th small {
 .backups th button {
   padding: 0;
   font-weight: 550;
+}
+
+/* A list that only shows something, without pages to open. */
+.backups.plain tbody tr {
+  cursor: default;
+}
+
+.backups.plain :is(th, td) {
+  vertical-align: top;
+}
+
+.backups.plain th[scope='row'] {
+  overflow-wrap: anywhere;
+}
+
+.backup-store {
+  margin-bottom: 12px;
 }
 
 .backups tbody tr:hover th button {

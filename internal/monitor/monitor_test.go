@@ -168,3 +168,49 @@ func TestOwnMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestReadBackupTask(t *testing.T) {
+	number := func(value float64) proxmox.Number { return proxmox.Number{Value: value, Valid: true} }
+	running := proxmox.Task{ID: "task", Subject: "101", StartedAt: number(1000)}
+	waiting := []string{"INFO: trying to get global lock - waiting..."}
+	if entry := readBackupTask(running, waiting); entry.ended || entry.saving != 101 || len(entry.results) != 0 {
+		t.Errorf("running = %+v", entry)
+	}
+	job := proxmox.Task{ID: "task", StartedAt: number(1000)}
+	if entry := readBackupTask(job, strings.Split(backupLog, "\n")); entry.saving != 0 || len(entry.results) != 2 {
+		t.Errorf("job with several guests = %+v", entry)
+	}
+
+	failed := running
+	failed.EndedAt, failed.Status = number(1002), "could not activate storage 'pbs'"
+	entry := readBackupTask(failed, []string{"TASK ERROR: could not activate storage 'pbs'"})
+	if result := entry.results[101]; !entry.ended || entry.saving != 0 || result.OK || result.Error != failed.Status || *result.Duration != 2 {
+		t.Errorf("failed before it began = %+v", entry)
+	}
+	failed.Status = "OK"
+	if entry := readBackupTask(failed, nil); len(entry.results) != 0 {
+		t.Errorf("without a log = %+v", entry)
+	}
+}
+
+func TestFollowBackup(t *testing.T) {
+	watched := &Monitor{id: 1, order: []string{"pve"}, nodes: map[string]*node{"pve": {}}}
+	host := Host{Name: "pve"}
+	earlier := map[string]backupTask{"old": {ended: true, results: map[int]BackupResult{101: {OK: true}}}}
+	watched.nodes["pve"].details.backupTasks = earlier
+	if watched.Saving(101) || watched.expectsBackup(host) {
+		t.Error("nothing runs yet")
+	}
+	watched.FollowBackup("pve", 101, "UPID:pve:1")
+	watched.FollowBackup("gone", 102, "UPID:gone:1")
+	if !watched.Saving(101) || watched.Saving(100) || watched.Saving(102) || len(earlier) != 1 {
+		t.Errorf("tasks = %+v", watched.nodes["pve"].details.backupTasks)
+	}
+	if watched.expectsBackup(host) {
+		t.Error("Proxmox needs a moment")
+	}
+	watched.nodes["pve"].details.backupsAt = time.Now().Add(-time.Second)
+	if !watched.expectsBackup(host) || watched.expectsBackup(Host{Name: "gone"}) {
+		t.Error("it is time to look")
+	}
+}

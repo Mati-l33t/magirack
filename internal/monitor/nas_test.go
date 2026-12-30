@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -120,6 +121,31 @@ func TestNASCapacity(t *testing.T) {
 // single is a sample with one NAS.
 func single(nas *NAS) Sample {
 	return Sample{NAS: []NASServer{{NAS: *nas, kind: store.KindNAS}}}
+}
+
+func TestBackupServer(t *testing.T) {
+	got := convert("192.0.2.30", nas.Report{
+		Name: "vault",
+		FileSystems: []nas.FileSystem{
+			{Name: "System", Used: 1, Size: 10}, {Name: "main", Type: nas.TypeStore, Used: 60, Size: 100}, {Name: "photos", Type: nas.TypeSameDisk, Used: 60, Size: 100},
+		},
+		Backups: &nas.BackupState{Machines: 3, Count: 9, Failed: []string{"Verify of main"}, Missing: []string{"usb"}},
+	}, nil)
+	if got.Used != 60 || got.Capacity != 100 {
+		t.Errorf("used %v of %v, want a shared disk only once", got.Used, got.Capacity)
+	}
+	items := attention(single(got), nil, DefaultRules, nil)
+	if len(items) != 2 {
+		t.Fatalf("attention = %+v", items)
+	}
+	for _, item := range items {
+		if item.Page != "/storage/backups" || item.Level != HealthFailed {
+			t.Errorf("item = %+v", item)
+		}
+	}
+	if _, err := newNASWatcher(NASDevice{Kind: store.KindNAS}, nil, nil, slog.New(slog.DiscardHandler)).backups(t.Context()); !errors.Is(err, ErrNoBackups) {
+		t.Errorf("backups of an ordinary NAS: %v", err)
+	}
 }
 
 func TestNASProblem(t *testing.T) {

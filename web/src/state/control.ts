@@ -10,12 +10,14 @@ const USUAL_WAIT = 15
 /** A virtual machine takes its time to shut down, or ignores the request. */
 const SHUTDOWN_WAIT = 180
 
+export type Order = PowerAction | 'backup'
+
 interface ControlState {
   /** Action in progress per target. */
-  pending: Record<string, PowerAction | undefined>
+  pending: Record<string, Order | undefined>
   /** Why the last action of a target failed. */
   errors: Record<string, string | undefined>
-  run: (key: string, action: PowerAction, perform: () => Promise<void>) => Promise<void>
+  run: (key: string, action: Order, perform: () => Promise<void>) => Promise<void>
   forget: (key: string) => void
 }
 
@@ -56,6 +58,8 @@ function shows(check: (telemetry: Telemetry) => boolean, seconds: number) {
 const endsRunning = (action: PowerAction) => action === 'start' || action === 'reboot'
 
 export const guestTarget = (key: string) => `guest ${key}`
+/** A backup has a target of its own, because the guest can be used in the meantime. */
+export const backupTarget = (key: string) => `backup ${key}`
 export const nasItemKey = ({ server, kind, name }: NasItem) => `${server} ${kind} ${name}`
 
 export function findNasItem(telemetry: Telemetry, { server, kind, name }: NasItem) {
@@ -69,6 +73,14 @@ export function powerGuest({ key }: Guest, action: PowerAction) {
   return useControl.getState().run(guestTarget(key), action, async () => {
     await source.powerGuest(host?.id ?? '', key, action)
     await shows((telemetry) => findGuest(telemetry, key)?.running === endsRunning(action), USUAL_WAIT)
+  })
+}
+
+/** Proxmox does the work, so this only waits until it has begun. */
+export function backupGuest({ key }: Guest) {
+  return useControl.getState().run(backupTarget(key), 'backup', async () => {
+    await source.backupGuest(key)
+    await shows((telemetry) => findGuest(telemetry, key)?.saving === true, USUAL_WAIT)
   })
 }
 

@@ -8,7 +8,7 @@ import type { LightRule } from './Lights'
 import { usePart } from './parts'
 import type { Position } from './parts'
 import { InstancedPart, PartMesh } from './PartMesh'
-import { useRackPlan } from './rackLayout'
+import type { RackPlan } from './rackLayout'
 import { useSkin } from './skin'
 import { FLOOR } from './Studio'
 import { bundle } from './tubes'
@@ -19,11 +19,10 @@ const UNIT = layout.rackUnit
 const turned = ([x, y, z]: Position): Position => [-x, y, -z]
 
 /** Rails of the deep devices. */
-function Rails() {
+function Rails({ plan: { devices, heights } }: { plan: RackPlan }) {
   const { rail } = usePart('rack')
-  const { devices, heights } = useRackPlan()
   const places = useMemo(
-    () => devices.filter((id) => isComputer(id) || isNas(id) || id === 'ups').map((id): Position => [0, heights[id], 0]),
+    () => devices.filter((id) => isComputer(id) || isNas(id) || id === 'ups').map((id): Position => [0, heights[id] ?? 0, 0]),
     [devices, heights],
   )
   return <InstancedPart pieces={rail} positions={places} />
@@ -32,11 +31,10 @@ function Rails() {
 const stripRule: LightRule = (_telemetry, _index, _time, { signal, glow }, target) => void target.copy(signal.ok).multiplyScalar(glow)
 
 /** Power strip next to the rear post, with a cord to every device. */
-function Power() {
+function Power({ plan }: { plan: RackPlan }) {
   const { section, head, foot, floor_box: floorBox } = usePart('power')
   const { mains } = usePart('plug')
   const { materials } = useSkin()
-  const plan = useRackPlan()
   const { units, height } = plan
 
   const sections = useMemo(() => Array.from({ length: units }, (_, index): Position => [0, index * UNIT, 0]), [units])
@@ -75,11 +73,11 @@ function Power() {
 }
 
 /** Everything behind the devices: what holds them and what they are connected to. */
-export function Back() {
+export function Back({ plan }: { plan: RackPlan }) {
   return (
     <>
-      <Rails />
-      <Power />
+      <Rails plan={plan} />
+      <Power plan={plan} />
     </>
   )
 }

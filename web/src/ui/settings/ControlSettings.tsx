@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { source } from '../../data/source'
 import type { Permission } from '../../data/source'
 import type { ControlInfo } from '../../data/types'
+import { backupStorages } from '../../state/backups'
 import { openSettings } from '../../state/route'
+import { useTelemetry } from '../../state/telemetry'
 import { useRequest } from '../../state/useRequest'
+import { Select } from '../Select'
 import { Command } from './Command'
 import { CodeForm, Step } from './Connection'
 
@@ -41,8 +44,20 @@ const CONSOLE_COMMANDS = proxmoxCommands({
   comment: 'MagiRack, consoles',
 })
 
+/** Makes the account anew each time, so that it never keeps the storage of an earlier choice. */
+const backupCommands = (storage: string) => `pveum role add MagiRackBackup --privs "VM.Backup Datastore.AllocateSpace" 2>/dev/null
+pveum user delete magirack-backup@pve 2>/dev/null
+pveum user add magirack-backup@pve --comment "MagiRack, backups"
+pveum acl modify /vms --users magirack-backup@pve --roles MagiRackBackup
+pveum acl modify /storage/${storage} --users magirack-backup@pve --roles MagiRackBackup
+TOKEN=$(pveum user token add magirack-backup@pve backup --privsep 1 --output-format json)
+pveum acl modify /vms --tokens 'magirack-backup@pve!backup' --roles MagiRackBackup
+pveum acl modify /storage/${storage} --tokens 'magirack-backup@pve!backup' --roles MagiRackBackup
+echo; echo "$TOKEN" | base64 -w0; echo; echo`
+
 interface GuideProps {
   info: ControlInfo
+  connection: number
   busy: boolean
   error: string | null
   enable: (code: string) => void
@@ -77,6 +92,42 @@ const ConsoleGuide = (props: GuideProps) => (
     explanation="They create a user of its own that can open the consoles of your VMs and LXCs, and nothing else. This needs Proxmox VE 9.1 or newer."
   />
 )
+
+function BackupGuide({ connection, busy, error, enable }: GuideProps) {
+  const hosts = useTelemetry(({ current }) => current.hosts)
+  const storages = useMemo(() => backupStorages(hosts, connection), [hosts, connection])
+  const [chosen, setChosen] = useState('')
+  const storage = storages.find(({ name }) => name === chosen) ?? storages[0]
+  if (!storage) {
+    return <p className="note">Proxmox has no storage for backups yet. Add one there under Datacenter, Storage, and come back.</p>
+  }
+  const { name, backupServer, disks } = storage
+  return (
+    <ol className="steps">
+      <Step title="Paste these commands in the Proxmox shell">
+        {storages.length > 1 && (
+          <Select label="Save backups to" options={storages.map((entry) => ({ id: entry.name, name: entry.name }))} value={name} onChange={setChosen} />
+        )}
+        <Command>{backupCommands(name)}</Command>
+        <p>They create a user of its own that can back up your VMs and LXCs to {name}. The first one stays read only.</p>
+        <p>
+          <strong>Good to know:</strong> Proxmox has no permission for just that. In the wrong hands, this key could also read and delete the backups on{' '}
+          {name}.{disks && ' Disks can be on it too, so the key could replace a stopped VM or LXC with an old backup.'} Leave this off if you do not need the
+          button.
+        </p>
+        {backupServer && (
+          <p>
+            Your backup server can prevent the deleting: there, give the user of Proxmox the role <code>DatastoreBackup</code>, and let a prune job
+            remove old backups. Then set this storage in Proxmox to keep all backups.
+          </p>
+        )}
+      </Step>
+      <Step title="Paste the code here">
+        <CodeForm busy={busy} error={error} onCode={enable} />
+      </Step>
+    </ol>
+  )
+}
 
 function ProgramGuide({ info, busy, error, enable, device }: GuideProps & { device: string }) {
   return (
@@ -157,6 +208,13 @@ const PERMISSIONS: Record<Permission['of'], PermissionText> = {
     needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to get into your VMs and LXCs.',
     guide: ConsoleGuide,
   },
+  backups: {
+    title: 'Back up now',
+    on: 'On. You find the button when you open one of your VMs and LXCs.',
+    off: 'Off. It adds a button that backs up one of your VMs and LXCs, for example before an update.',
+    needsTwoFactor: 'Off. It needs two-factor login first, so that a stolen password is not enough to fill your storage.',
+    guide: BackupGuide,
+  },
   nas: {
     title: 'Start, stop and restart',
     on: 'On. You find the buttons when you open one of your containers and virtual machines.',
@@ -212,7 +270,10 @@ export function ControlSettings({ permission }: { permission: Permission }) {
       <div className="setting">
         <div>
           <h4>{title}</h4>
-          <p>{state}</p>
+          <p>
+            {state}
+            {info.enabled && info.storage && ` Backups go to ${info.storage}.`}
+          </p>
         </div>
         {!info.twoFactor && (
           <button type="button" className="button primary" onClick={() => openSettings('account')}>
@@ -231,7 +292,7 @@ export function ControlSettings({ permission }: { permission: Permission }) {
         )}
       </div>
       {open && !info.enabled && info.twoFactor && (
-        <Guide info={info} busy={busy} error={error} enable={(code) => change(source.enableControl(permission, code))} />
+        <Guide info={info} connection={permission.connection} busy={busy} error={error} enable={(code) => change(source.enableControl(permission, code))} />
       )}
     </section>
   )

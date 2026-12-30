@@ -106,3 +106,18 @@ test('a new timeline stops the old one from playing', async (t) => {
   assert.equal(useReplay.getState().position, position)
   closeTimeline()
 })
+
+test('only a storage for backups is offered, the safest first', async () => {
+  const { backupStorages } = await load('/src/state/backups.ts')
+  const storage = (name, type, ...content) => ({ name, type, content })
+  const hosts = [
+    { id: '1.pve1', storages: [storage('all', 'nfs', 'images', 'backup'), storage('local', 'dir', 'iso'), storage('nas', 'nfs', 'backup')] },
+    { id: '1.pve2', storages: [storage('nas', 'nfs', 'backup'), storage('vault', 'pbs', 'backup'), storage('x; reboot', 'dir', 'backup')] },
+    { id: '11.other', storages: [storage('far', 'dir', 'backup')] },
+  ]
+  assert.deepEqual(backupStorages(hosts, 1), [
+    { name: 'vault', backupServer: true, disks: false },
+    { name: 'nas', backupServer: false, disks: false },
+    { name: 'all', backupServer: false, disks: true },
+  ])
+})

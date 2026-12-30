@@ -1,7 +1,8 @@
 import { source } from '../../../data/source'
 import type { Backups as BackupData } from '../../../data/types'
-import { useHostId } from '../../../state/hosts'
-import { guestPage, openPage } from '../../../state/route'
+import { useHost, useHostId } from '../../../state/hosts'
+import { guestPage, openPage, openSettings } from '../../../state/route'
+import { useIsOwner } from '../../../state/session'
 import { useRequest } from '../../../state/useRequest'
 import { ago, duration, moment } from '../../format'
 
@@ -14,7 +15,8 @@ const urgency = ({ last, scheduled }: Entry) => (last && !last.ok ? 0 : !schedul
 const byUrgency = (a: Entry, b: Entry) =>
   urgency(a) - urgency(b) || (a.lastSuccess?.startedAt ?? 0) - (b.lastSuccess?.startedAt ?? 0) || a.name.localeCompare(b.name)
 
-function Result({ last, scheduled }: Entry) {
+function Result({ last, scheduled, running }: Entry) {
+  if (running) return <span className="status" data-status="ok">Running</span>
   if (last && !last.ok) return <span className="status" data-status="failed" data-tip={last.error || undefined}>Failed</span>
   if (!scheduled) return <span className="status" data-status="warning">No backup job</span>
   if (!last) return <span className="status" data-status="unknown">Not run yet</span>
@@ -23,6 +25,8 @@ function Result({ last, scheduled }: Entry) {
 
 export function Backups() {
   const host = useHostId()
+  const { control } = useHost()
+  const owner = useIsOwner()
   const { data, error } = useRequest(`backups ${host}`, () => source.backups(host), REFRESH_SECONDS)
   if (!data) return <p className="empty">{error ?? 'Reading the backup history'}</p>
   return (
@@ -90,8 +94,14 @@ export function Backups() {
           </tbody>
         </table>
         <p className="note">
-          Proxmox reported these results. MagiRack may only read, so it cannot check that the backup files are still there.
+          Proxmox reported these results. MagiRack does not check that the backup files are still there.
+          {owner && control.backups && ' To make a backup now, open one of them.'}
         </p>
+        {owner && !control.backups && (
+          <button type="button" className="quiet" onClick={() => openSettings('proxmox')}>
+            Turn on "Back up now"
+          </button>
+        )}
       </section>
     </>
   )

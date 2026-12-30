@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/Mati-l33t/magirack/internal/linuxnas"
+	"github.com/Mati-l33t/magirack/internal/pbs"
 	"github.com/Mati-l33t/magirack/internal/truenas"
 )
 
@@ -16,18 +17,33 @@ const (
 	KindDocker NASKind = "docker"
 )
 
-// NASConnection leads to a server in one of two ways.
+// NASConnection leads to a server in one of these ways.
 type NASConnection struct {
 	// Program is the small program of MagiRack, which is started over SSH.
 	Program *linuxnas.Connection `json:"program,omitempty"`
 	// TrueNAS is read over its own API.
 	TrueNAS *truenas.Connection `json:"trueNAS,omitempty"`
+	// Backup is a Proxmox Backup Server, which is read over its own API too.
+	Backup *pbs.Connection `json:"backup,omitempty"`
+}
+
+// API tells how a server with an API of its own is reached. The address is
+// empty for the others.
+func (c NASConnection) API() (address, fingerprint string) {
+	switch {
+	case c.TrueNAS != nil:
+		return c.TrueNAS.URL, c.TrueNAS.Fingerprint
+	case c.Backup != nil:
+		return c.Backup.URL, c.Backup.Fingerprint
+	default:
+		return "", ""
+	}
 }
 
 // Identity stays the same when a server is disconnected and connected again.
 func (c NASConnection) Identity() string {
-	if c.TrueNAS != nil {
-		return c.TrueNAS.URL
+	if address, _ := c.API(); address != "" {
+		return address
 	}
 	return c.Program.HostKey
 }

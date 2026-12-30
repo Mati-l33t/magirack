@@ -45,14 +45,16 @@ import type {
   Update,
   UpsInfo,
   TrueNasForm,
+  BackupList,
+  BackupServerForm,
 } from './types'
 
 /**
- * What the owner can allow: start and stop guests or open their consoles, for one Proxmox connection,
+ * What the owner can allow: start and stop guests, open their consoles or back them up, for one Proxmox connection,
  * or start and stop things on a NAS or a Docker server.
  */
 export interface Permission {
-  of: 'guests' | 'consoles' | 'nas' | 'truenas' | 'docker'
+  of: 'guests' | 'consoles' | 'backups' | 'nas' | 'truenas' | 'docker'
   connection: number
 }
 
@@ -130,6 +132,9 @@ export interface Source {
   /** With the number of a connected server, the new one takes its place. */
   connectNas: (kind: NasKind, code: string, server?: number) => Promise<void>
   connectTrueNas: (form: TrueNasForm, server?: number) => Promise<void>
+  connectBackupServer: (form: BackupServerForm, server?: number) => Promise<void>
+  /** Everything on a server that keeps backups. */
+  nasBackups: (server: number) => Promise<BackupList>
   disconnectNas: (server: number) => Promise<void>
   snmp: (device: NetworkDevice) => Promise<SnmpInfo>
   /** How to install the program on the firewall. An empty address lets the server choose one. */
@@ -155,6 +160,8 @@ export interface Source {
   disconnectSnmp: (device: NetworkDevice) => Promise<void>
   /** Ends when Proxmox has finished the task, and fails with its reason. */
   powerGuest: (host: string, guest: string, action: PowerAction) => Promise<void>
+  /** Ends when the backup has begun. It can take hours. */
+  backupGuest: (guest: string) => Promise<void>
   powerNasItem: (item: NasItem, action: PowerAction) => Promise<void>
   /** Address of the connection to the console of a guest. */
   openConsole: (guest: string) => WebSocket

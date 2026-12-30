@@ -1,8 +1,11 @@
+import type { NasId } from '../data/types'
+import type { ComputerId } from '../state/computers'
+import { isNas } from '../state/route'
 import { hang, looseness } from './hang'
 import layout from './layout.json'
 import type { Position } from './parts'
-import { sizeOf } from './rackLayout'
-import type { RackPlan } from './rackLayout'
+import { RACK_PITCH, sizeOf } from './rackLayout'
+import type { Place, RackPlan, RackRow } from './rackLayout'
 
 /** The points that each cable passes. x is to the right, seen from the front, and z is 0 at the front of the rack. */
 
@@ -24,6 +27,8 @@ export const STRAP = -1.55
 const GROUND = -0.4
 
 export const at = ([x, y, z]: Position, height: number, forward = 0): Position => [x, y + height, z + forward]
+/** Moves a route to the rack that it belongs to. */
+export const moved = (points: Position[], by: number) => (by === 0 ? points : points.map(([x, y, z]): Position => [x + by, y, z]))
 
 /** Measures of the outlet in the floor. The cables go into its half with the brushes. */
 export const FLOOR_BOX = { x: 3.36, z: -9.3 }
@@ -74,32 +79,154 @@ function toSocket(side: number, height: number, depth: number, socket: number[])
   ]
 }
 
-/** From a socket at the front, around the left side of the rack, to the back of a device. It hangs between the places that hold it. */
-export function sideRoute(port: Position, from: number, to: number, { depth, rear }: { depth: number; rear: { network: number[] } }, lane: number): Position[] {
+interface Socketed {
+  depth: number
+  rear: { network: number[] }
+}
+
+/** A cable that turns to the back of the rack closer than this below its start does not run down the post first. */
+export const DROP = 1.3
+
+/** Around the front corner of the left side, down the post, and along the side to a depth. It hangs between the places that hold it. The corner is the distance from the side where it turns. */
+function alongSide(from: number, to: number, depth: number, lane: number, corner = 0.1): Position[] {
   const side = -SIDE - lane * LANE
-  const out = 0.3 + lane * LANE
-  const loose = looseness(lane)
-  const bend: Position = [port[0] - 0.12, from + port[1] - 0.06, out + 0.03]
-  const strap: Position = [STRAP, from - 0.01, out]
-  const corner: Position = [side + 0.1, from - 0.12, 0.18]
   const front: Position = [side, to + 0.34, -1]
   const end: Position = [side, to + 0.4, -depth + 0.35]
-  return [
-    at(port, from, 0.06),
-    at(port, from, BOOT),
-    bend,
-    ...hang(bend, strap, 0.05 + loose * 0.05, 2),
-    strap,
-    ...hang(strap, corner, 0.05, 1),
-    corner,
+  const down: Position[] = [
     [side, from - 0.55, -0.26],
     [side, (from + to) / 2 + 0.1, -0.31],
     [side, to + 0.68, -0.38],
+  ]
+  const level = Math.max(from - 0.12, to + 0.42)
+  return [
+    [side + corner, level, 0.18],
+    ...(from - to > DROP ? down : [[side - 0.02, level, -0.16] as Position]),
     [side, to + 0.44, -0.62],
     front,
-    ...hang(front, end, 0.16 + loose * 0.12),
+    ...hang(front, end, 0.16 + looseness(lane) * 0.12),
     end,
-    ...toSocket(side, to, depth, rear.network),
+  ]
+}
+
+/** From a socket at the front to the strap on the left. */
+function toStrap(port: Position, from: number, lane: number): Position[] {
+  const out = 0.3 + lane * LANE
+  const bend: Position = [port[0] - 0.12, from + port[1] - 0.06, out + 0.03]
+  const strap: Position = [STRAP, from - 0.01, out]
+  return [at(port, from, 0.06), at(port, from, BOOT), bend, ...hang(bend, strap, 0.05 + looseness(lane) * 0.05, 2), strap]
+}
+
+/** Joins two parts of a route. The cable hangs a little between them. */
+function joined(before: Position[], after: Position[], sag: number, points?: number): Position[] {
+  return [...before, ...hang(before[before.length - 1], after[0], sag, points), ...after]
+}
+
+/** From a socket at the front, around the left side of the rack, to the back of a device. */
+function sideRoute(port: Position, from: number, to: number, { depth, rear }: Socketed, lane: number): Position[] {
+  const way = joined(toStrap(port, from, lane), alongSide(from, to, depth, lane), 0.05, 1)
+  return [...way, ...toSocket(-SIDE - lane * LANE, to, depth, rear.network)]
+}
+
+/** Distance from the front of the racks to the cables that go over the gap. The other cables pass behind them. */
+const ACROSS = 0.5
+/** Where a cable leaves the front of a rack for the gap, or comes from it. */
+const EDGE = 2.1
+/** A cable from the gap turns to the back before it reaches the post. */
+const ARRIVING = -0.1
+
+/** From a socket at the front of the left rack to the back of a device in the right one, seen from the right one. */
+function gapRoute(port: Position, from: number, to: number, { depth, rear }: Socketed, lane: number): Position[] {
+  const out = ACROSS + lane * LANE
+  const start: Position = [port[0] - RACK_PITCH, port[1], port[2]]
+  const bend: Position = [start[0] + 0.12, from + port[1] - 0.06, out + 0.03]
+  const edge: Position = [EDGE - RACK_PITCH, from + 0.02, out]
+  const front = [at(start, from, 0.06), at(start, from, BOOT), bend, ...hang(bend, edge, 0.04 + looseness(lane) * 0.04, 2), edge]
+  return [...joined(front, alongSide(from, to, depth, lane, ARRIVING), 0.24 + looseness(lane) * 0.1), ...toSocket(-SIDE - lane * LANE, to, depth, rear.network)]
+}
+
+/** Behind the plugs of the power strip. */
+const BEHIND = -rack.depth - 1.15
+
+/** From a socket at the front of the right rack to the back of a device in the left one, seen from the left one. It passes behind the left rack. */
+function behindRoute(port: Position, from: number, to: number, { depth, rear }: Socketed, lane: number): Position[] {
+  const way = moved(joined(toStrap(port, from, lane), alongSide(from, to, rack.depth, lane), 0.05, 1), RACK_PITCH)
+  const side = RACK_PITCH - SIDE - lane * LANE
+  const back = BEHIND - lane * LANE
+  const [x, y] = rear.network
+  const leaving: Position = [side - 0.45, to + 0.3, back]
+  const arriving: Position = [-1.2, to + 0.26, back + 0.12]
+  const deep = -depth - BOOT > -rack.depth
+  return [
+    ...way,
+    [side, to + 0.36, -rack.depth - 0.4],
+    leaving,
+    ...hang(leaving, arriving, 0.12 + looseness(lane) * 0.1),
+    arriving,
+    [x + 0.06, to + (deep ? 0.3 : 0.2), -rack.depth - 0.62],
+    ...(deep ? [[x, to + 0.3, -rack.depth + 0.2], [x, to + y + 0.05, -depth - 0.6]] as Position[] : []),
+    [x, to + y, -depth - BOOT],
+    [x, to + y, -depth - 0.06],
+  ]
+}
+
+export type MachineId = ComputerId | NasId
+
+/** Cables that run along the left side of a rack, next to each other. */
+export interface SideCables {
+  /** Middle of the rack. */
+  x: number
+  from: number
+  targets: number[]
+  /** The cables start in the rack on the left, so they do not pass the front of this one. */
+  arriving?: boolean
+}
+
+interface MachineRoutes {
+  machines: { id: MachineId; points: Position[] }[]
+  straps: SideCables[]
+  /** Holders at the back, for the cables that come around a rear post. */
+  rings: Position[]
+}
+
+/** The cables from the switch, or from the firewall without one, to the servers and the storage. */
+export function routesFrom(start: Place, places: RackRow['places'], ids: MachineId[], portOf: (id: MachineId) => Position | null | undefined): MachineRoutes {
+  const placeOf = (id: MachineId) => places[id] ?? start
+  const isAhead = (id: MachineId) => placeOf(id).rack > start.rack
+  /** Cables that run along the same side of a rack, next to each other. */
+  const [around, over] = [ids.filter((id) => !isAhead(id)), ids.filter(isAhead)]
+  const machines = ids.flatMap((id) => {
+    const [port, { rack, x, y }] = [portOf(id), placeOf(id)]
+    if (!port) return []
+    const route = isAhead(id) ? gapRoute : rack < start.rack ? behindRoute : sideRoute
+    const lane = (isAhead(id) ? over : around).indexOf(id)
+    return [{ id, points: moved(route(port, start.y, y, isNas(id) ? layout.nas : layout.server, lane), x) }]
+  })
+  const targets = (group: MachineId[]) => machines.filter(({ id }) => group.includes(id)).map(({ id }) => placeOf(id).y)
+  const straps = [
+    { x: start.x, from: start.y, targets: targets(around) },
+    { x: start.x + RACK_PITCH, from: start.y, targets: targets(over), arriving: true },
+  ].filter((group) => group.targets.length > 0)
+  // The other devices are too short to reach the rings.
+  const held = machines.filter(({ id }) => !isNas(id) && placeOf(id).rack >= start.rack)
+  return { machines, straps, rings: held.flatMap(({ id }) => moved([ringAt(placeOf(id).y)], placeOf(id).x)) }
+}
+
+/** Between a socket of the switch and one of a firewall in another rack. The racks are given by their middle. */
+export function crossLink(uplink: Position, switchRack: number, port: Position, firewallRack: number, cables: number): Position[] {
+  const out = ACROSS + cables * LANE
+  const way = Math.sign(firewallRack - switchRack)
+  const leaving: Position = [switchRack + way * EDGE, uplink[1] - 0.12, out]
+  const arriving: Position = [firewallRack - way * EDGE, port[1] - 0.12, out]
+  return [
+    at(uplink, 0, 0.06),
+    at(uplink, 0, BOOT),
+    [uplink[0] + way * 0.12, uplink[1] - 0.06, out - 0.05],
+    leaving,
+    ...hang(leaving, arriving, 0.3),
+    arriving,
+    [port[0] - way * 0.12, port[1] - 0.06, out - 0.05],
+    at(port, 0, BOOT),
+    at(port, 0, 0.06),
   ]
 }
 
@@ -207,8 +334,8 @@ export interface PowerCord {
 /** Cords from the devices to the nearest free outlets of the strip. */
 export function powerCords({ units, devices, heights }: RackPlan): PowerCord[] {
   const inlets = [
-    { ...layout.console, height: heights.console },
-    ...devices.map((id) => ({ ...sizeOf(id), height: heights[id] })),
+    ...(heights.console === undefined ? [] : [{ ...layout.console, height: heights.console }]),
+    ...devices.map((id) => ({ ...sizeOf(id), height: heights[id] ?? 0 })),
   ]
     .flatMap(({ height, depth, rear }) => rear.power.map(([x, y]): Position => [x, height + y, -depth]))
     .sort((a, b) => b[1] - a[1])

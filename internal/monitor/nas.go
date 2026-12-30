@@ -70,6 +70,8 @@ type NAS struct {
 	Services    []HostService `json:"services"`
 	Containers  []Container   `json:"containers"`
 	Machines    []Machine     `json:"machines"`
+	// Backups is only there for a server that keeps backups.
+	Backups *nas.BackupState `json:"backups,omitempty"`
 
 	// Problem is set while the server cannot be reached. The other values are
 	// then the last known ones.
@@ -240,8 +242,12 @@ type nasWatcher struct {
 	iconsDue time.Time
 }
 
-// ErrNoAppLogs is for a NAS that keeps the logs of its apps to itself.
-var ErrNoAppLogs = errors.New("this NAS does not share the logs of its apps")
+var (
+	// ErrNoAppLogs is for a NAS that keeps the logs of its apps to itself.
+	ErrNoAppLogs = errors.New("this NAS does not share the logs of its apps")
+	// ErrNoBackups is for a NAS that is not there for backups.
+	ErrNoBackups = errors.New("this server does not keep backups")
+)
 
 func newNASWatcher(device NASDevice, icons IconFinder, images ImageChecker, log *slog.Logger) *nasWatcher {
 	name := device.name()
@@ -277,6 +283,15 @@ func (w *nasWatcher) appLog(ctx context.Context, name string) ([]nas.LogLine, er
 		return nil, ErrNoAppLogs
 	}
 	return client.AppLog(ctx, name)
+}
+
+// backups asks the server for a list of everything on it.
+func (w *nasWatcher) backups(ctx context.Context) (nas.BackupList, error) {
+	client, able := w.device.Client.(nas.Backups)
+	if !able {
+		return nas.BackupList{}, ErrNoBackups
+	}
+	return client.Backups(ctx)
 }
 
 func emptyNAS() *NAS {
@@ -402,11 +417,13 @@ func convert(address string, report nas.Report, icons map[string]string) *NAS {
 	nas.Logs = report.Log != nil
 	nas.Outdated, nas.AppLogs = report.Outdated, report.AppLogs
 	nas.DockerSilent = report.DockerSilent
+	nas.Backups = report.Backups
 
 	for _, entry := range report.FileSystems {
 		nas.FileSystems = append(nas.FileSystems, FileSystem{Name: entry.Name, Type: entry.Type, Used: entry.Used, Capacity: entry.Size})
-		// A mergerfs pool only shows files of other file systems again.
-		if entry.Name != "System" && entry.Type != "mergerfs" {
+		// These only show the space of other file systems again.
+		again := entry.Type == "mergerfs" || entry.Type == typeSameDisk
+		if entry.Name != "System" && !again {
 			nas.Used += entry.Used
 			nas.Capacity += entry.Size
 		}
@@ -668,6 +685,8 @@ const (
 	pageNASStorage = "/disks"
 	pageNASSystem  = "/system"
 	pageNASLogs    = "/logs"
+	// typeSameDisk is for a store for backups that shares its disk with another one.
+	typeSameDisk = nas.TypeSameDisk
 )
 
 // words name the parts of a server. Findings about a Docker server come with its name.
@@ -718,6 +737,10 @@ func nasAttention(nas *NAS, words words, f *finder) {
 		if level, full := f.fill(id, system.Used, system.Capacity, share(f.rules.Storage), storageFailed); level != HealthOK {
 			f.add(id, level, pageNASStorage, "%s %s is %.0f%% full", words.storage, system.Name, full*100).Value = full
 		}
+	}
+	if nas.Backups != nil {
+		f.addList(own("stores"), HealthFailed, pageBackups, "Backup store not available", nas.Backups.Missing)
+		f.addList(own("backup-jobs"), HealthFailed, pageBackups, "Failed on the backup server", nas.Backups.Failed)
 	}
 	var failed, broken []string
 	for _, service := range nas.Services {

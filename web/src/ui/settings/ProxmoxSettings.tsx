@@ -159,7 +159,7 @@ function Members({ hosts }: Pick<ConnectionInfo, 'hosts'>) {
 function Connection({ info, single, onChange }: { info: ConnectionInfo; single: boolean; onChange: () => void }) {
   const { id, cluster, hosts, problem, url, tokenId, fingerprint } = info
   const control = useTelemetry(({ current }) => findHost(current, hosts[0]?.id)?.control)
-  const access = ['Read', control?.guests && 'start and stop', control?.consoles && 'consoles'].filter(Boolean)
+  const access = ['Read', control?.guests && 'start and stop', control?.consoles && 'consoles', control?.backups && 'backups'].filter(Boolean)
   const name = cluster ? `cluster ${cluster}` : (hosts[0]?.name ?? '')
   return (
     <section className="server-connection" aria-label={name}>
@@ -195,6 +195,7 @@ function Connection({ info, single, onChange }: { info: ConnectionInfo; single: 
       )}
       <ControlSettings permission={{ of: 'guests', connection: id }} />
       <ControlSettings permission={{ of: 'consoles', connection: id }} />
+      <ControlSettings permission={{ of: 'backups', connection: id }} />
     </section>
   )
 }

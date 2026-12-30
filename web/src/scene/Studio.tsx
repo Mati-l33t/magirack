@@ -11,6 +11,7 @@ import type { Entry } from './daylight'
 import layout from './layout.json'
 import type { Position } from './parts'
 import { power } from './power'
+import { useRackRow } from './rackLayout'
 import { moveShadows } from './shadows'
 import { useSurfaces } from './surfaces'
 
@@ -177,8 +178,16 @@ function Sun({ slide }: { slide: Texture }) {
   return <Spot ref={sun} position={[-27, 23, 4]} target={[...SUN.target]} angle={0.31} light={SUN.light} shadow={512} slide={slide} />
 }
 
+interface RoomLightsProps {
+  theme: Theme
+  detailed: boolean
+  slide: Texture
+  /** Middle of the rack on the right. */
+  edge: number
+}
+
 /** Room lights follow the power of the rack: in standby only its outline is lit. */
-function RoomLights({ theme, detailed, slide }: { theme: Theme; detailed: boolean; slide: Texture }) {
+function RoomLights({ theme, detailed, slide, edge }: RoomLightsProps) {
   const lights = useRef<Group>(null)
   const dark = theme === 'dark'
   const shadow = detailed ? 2048 : 1024
@@ -207,8 +216,8 @@ function RoomLights({ theme, detailed, slide }: { theme: Theme; detailed: boolea
             <Spot position={[-8, 31, -21]} target={[-2, 8, -34]} angle={0.6} light={brightness(4600, 1700, NIGHT.wall)} color="#dde3ec" />
             <Spot position={[9, 2.5, -17]} target={[15, 13, -30]} angle={0.55} light={brightness(150, 220)} color="#ff6a12" />
             <Spot position={[14, 17, 17]} target={[0, 3, 0]} angle={0.4} light={brightness(3600, 1300, NIGHT.others)} color="#fff0e2" shadow={detailed ? 1024 : 0} />
-            <pointLight position={[5.6, 1.5, -7.6]} color="#ff6a12" userData={brightness(48, 110, steady, fade)} distance={9.5} />
-            <pointLight position={[4.4, 0.9, -4.4]} color="#ff5f00" userData={brightness(9, 26, steady, fade)} distance={12} />
+            <pointLight position={[edge + 5.6, 1.5, -7.6]} color="#ff6a12" userData={brightness(48, 110, steady, fade)} distance={9.5} />
+            <pointLight position={[edge + 4.4, 0.9, -4.4]} color="#ff5f00" userData={brightness(9, 26, steady, fade)} distance={12} />
             <Rim />
             <Beam />
           </>
@@ -301,14 +310,14 @@ const contactShader = {
 }
 
 /** Darkness below the rack, where hardly any light of the room arrives. */
-function ContactShadow({ theme }: { theme: Theme }) {
+function ContactShadow({ theme, x }: { theme: Theme; x: number }) {
   const { innerWidth, postWidth, depth } = layout.rack
   const uniforms = useMemo(
     () => ({ reach: { value: [innerWidth / 2 + postWidth - 0.3, depth / 2 - 0.3] }, strength: { value: theme === 'dark' ? 0.92 : 0.7 } }),
     [innerWidth, postWidth, depth, theme],
   )
   return (
-    <mesh rotation-x={-Math.PI / 2} position={[0, FLOOR + 0.012, -depth / 2]} raycast={() => null}>
+    <mesh rotation-x={-Math.PI / 2} position={[x, FLOOR + 0.012, -depth / 2]} raycast={() => null}>
       <planeGeometry args={[innerWidth + 5, depth + 4]} />
       <shaderMaterial key={theme} args={[{ ...contactShader, uniforms }]} transparent depthWrite={false} />
     </mesh>
@@ -318,6 +327,7 @@ function ContactShadow({ theme }: { theme: Theme }) {
 /** Photo studio around the rack. Its wall can only be seen from the inside, so it never hides the rack. */
 export function Studio({ theme, detailed }: { theme: Theme; detailed: boolean }) {
   const surface = useSurfaces()
+  const { racks } = useRackRow()
   const dark = theme === 'dark'
   const look = LOOK[theme]
   const maps = useMemo(() => {
@@ -340,7 +350,7 @@ export function Studio({ theme, detailed }: { theme: Theme; detailed: boolean })
     <>
       <color attach="background" args={[look.background]} />
       <Reflections theme={theme} />
-      <RoomLights theme={theme} detailed={detailed} slide={maps.slide} />
+      <RoomLights theme={theme} detailed={detailed} slide={maps.slide} edge={racks[racks.length - 1].x} />
 
       <mesh rotation-x={-Math.PI / 2} position-y={FLOOR} receiveShadow raycast={() => null}>
         <circleGeometry args={[ROOM.radius, 96]} />
@@ -362,7 +372,9 @@ export function Studio({ theme, detailed }: { theme: Theme; detailed: boolean })
           <meshStandardMaterial key={theme} {...floor} roughness={dark ? 0.8 : 0.62} />
         )}
       </mesh>
-      <ContactShadow theme={theme} />
+      {racks.map(({ x }) => (
+        <ContactShadow key={x} theme={theme} x={x} />
+      ))}
       <mesh position-y={FLOOR + ROOM.height / 2} receiveShadow raycast={() => null}>
         <cylinderGeometry args={[ROOM.radius, ROOM.radius, ROOM.height, 96, 1, true]} />
         <meshStandardMaterial

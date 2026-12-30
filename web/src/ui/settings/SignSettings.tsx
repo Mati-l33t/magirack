@@ -1,15 +1,22 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { source } from '../../data/source'
-import type { DeviceId, NasStatus, NeighbourId } from '../../data/types'
+import type { DeviceId, NasStatus, NeighbourId, RackNumbers } from '../../data/types'
+import { needsSecond, SECOND, usePresent } from '../../scene/rackLayout'
 import { useApp } from '../../state/app'
 import { usualNameOf } from '../../state/nas'
 import { dockerDevice, isBox, isServer, nasDevice, numberOf, serverDevice, serverOf } from '../../state/route'
 import { LONGEST_SIGN, USUAL_SERVER_SIGN, USUAL_SIGNS } from '../../state/signs'
 import { useIsOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
+import { Segments } from '../Segments'
 
 const NAMES: Record<NeighbourId, string> = { switch: 'Network switch', firewall: 'pfSense', ups: 'UPS' }
+
+const RACKS = [
+  { id: '1', name: 'Rack 1' },
+  { id: '2', name: 'Rack 2' },
+]
 
 interface Row {
   id: DeviceId
@@ -47,15 +54,20 @@ function useRows(): Row[] {
   ]
 }
 
-/** Lets the owner write on the signs of the rack. */
+/** Lets the owner write on the signs of the rack, and put devices into a second rack when there are many. */
 export function SignSettings() {
-  const { signs: shown, setSigns } = useApp()
+  const { signs: shown, setSigns, racks: numbers } = useApp()
+  const many = needsSecond(usePresent())
   const rows = useRows()
   const owner = useIsOwner()
   const saved = useTelemetry((state) => state.current.signs)
   const [changes, setChanges] = useState<Partial<Record<DeviceId, string>>>({})
+  const [moves, setMoves] = useState<RackNumbers>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
+
+  const rackOf = (id: DeviceId) => moves[id] ?? numbers[id] ?? 1
+  const hasPlaces = many || rows.some(({ id }) => rackOf(id) === SECOND)
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -71,8 +83,8 @@ export function SignSettings() {
       else signs[id] = text
     }
     try {
-      await source.saveSigns({ ...signs, servers, nas })
-      setMessage({ text: 'Saved. The rack shows the new names.', failed: false })
+      await source.saveSigns({ ...signs, servers, nas, racks: moves })
+      setMessage({ text: 'Saved. The rack shows your changes.', failed: false })
     } catch (problem) {
       setMessage({ text: (problem as Error).message, failed: true })
     }
@@ -88,12 +100,14 @@ export function SignSettings() {
         </span>
         <input type="checkbox" role="switch" checked={shown} onChange={(event) => setSigns(event.target.checked)} />
       </label>
-      {owner && shown && rows.length > 0 && (
-        <form onSubmit={save}>
+      {owner && (shown || hasPlaces) && rows.length > 0 && (
+        <form onSubmit={save} data-places={hasPlaces}>
+          {hasPlaces && <p>With many devices, some of them can stand in a second rack.</p>}
           {rows.map(({ id, name, saved: text, usual }) => (
-            <label key={id}>
-              <span>{name}</span>
+            <div key={id} className="sign-row">
+              <label htmlFor={`sign-${id}`}>{name}</label>
               <input
+                id={`sign-${id}`}
                 type="text"
                 className="sign"
                 value={changes[id] ?? text}
@@ -106,11 +120,22 @@ export function SignSettings() {
                   setMessage(null)
                 }}
               />
-            </label>
+              {hasPlaces && (
+                <Segments
+                  label={`Place of ${name}`}
+                  options={RACKS}
+                  value={String(rackOf(id))}
+                  onChange={(rack) => {
+                    setMoves({ ...moves, [id]: Number(rack) })
+                    setMessage(null)
+                  }}
+                />
+              )}
+            </div>
           ))}
-          <div>
+          <div className="sign-save">
             <button type="submit" className="button primary" disabled={busy}>
-              Save names
+              {hasPlaces ? 'Save' : 'Save names'}
             </button>
             <p className={message?.failed ? 'problem' : undefined} role="status">
               {message?.text ?? 'Leave one empty to use the usual name.'}

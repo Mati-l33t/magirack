@@ -99,9 +99,10 @@ func TestProxmoxServers(t *testing.T) {
 		t.Fatalf("IDs = %d, %d, %v", first, second, err)
 	}
 	token := &proxmox.Token{ID: "a@pve!b", Secret: "c"}
+	backups := &proxmox.BackupKey{Token: *token, Storage: "vault"}
 	members := []proxmox.Member{{Name: "pve1", Address: "192.0.2.10"}}
 	for _, err := range []error{
-		database.SaveProxmoxPower(1, token), database.SaveProxmoxConsoles(2, token), database.SaveProxmoxMembers(1, "uno", members),
+		database.SaveProxmoxPower(1, token), database.SaveProxmoxBackups(1, backups), database.SaveProxmoxConsoles(2, token), database.SaveProxmoxBackups(2, backups), database.SaveProxmoxMembers(1, "uno", members),
 		database.SaveProfile(GuestKey{1, 100}, Profile{Name: "a"}), database.SaveProfile(GuestKey{2, 100}, Profile{Name: "b"}),
 		database.DisconnectProxmox(2),
 		// A late answer of a server that is gone changes nothing.
@@ -113,7 +114,7 @@ func TestProxmoxServers(t *testing.T) {
 	}
 	servers, err := database.ProxmoxServers()
 	want := []ProxmoxServer{
-		{ID: 1, Identity: "uno", Connection: connection, Members: members, Power: token},
+		{ID: 1, Identity: "uno", Connection: connection, Members: members, Power: token, Backups: backups},
 		{ID: 2, Identity: "two", Members: []proxmox.Member{}},
 	}
 	if err != nil || !reflect.DeepEqual(servers, want) {

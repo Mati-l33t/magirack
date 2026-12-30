@@ -8,8 +8,9 @@ import { useFrameSize } from '../state/frame'
 import { prefersReducedMotion } from '../state/motion'
 import layout from './layout.json'
 import type { Position } from './parts'
-import { useRackPlan } from './rackLayout'
-import type { RackPlan } from './rackLayout'
+import { RACK_PITCH, useRackRow } from './rackLayout'
+import type { RackRow } from './rackLayout'
+import { useRackInView } from './rackView'
 import { useNames } from './useNames'
 import { useSelection } from './useSelection'
 
@@ -25,6 +26,8 @@ interface View {
 const INSIDE_VIEW: View = { target: [0, 0.13, 1.9], from: [-0.36, 0.66, 0.66], fit: [8, 6.9] }
 /** The whole rack, when it has the smallest size. */
 const RACK_VIEW: View = { target: [-0.25, 3.72, -1.9], from: [-0.47, 0.16, 0.87], fit: [9.2, 10.3] }
+/** Two racks, from their front, so that neither hides the other. */
+const ROW_VIEW: View = { target: [0, 3.72, -1.2], from: [-0.1, 0.16, 0.98], fit: [RACK_PITCH + 6, 10.3] }
 /** The whole rack next to the page of a device, from closer to its front. */
 const PAGE_VIEW: View = { target: [-0.15, 3.72, -1.6], from: [-0.36, 0.13, 0.93], fit: [8, 10.4] }
 
@@ -36,6 +39,8 @@ const SIGN_IN_WIDTH_RATIO = 0.44
 const SIGN_IN_HEIGHT_RATIO = 0.42
 /** Height of the temperature scale with the space around it, in pixels. */
 const HEAT_SCALE_ROOM = 52
+/** The same for the switch between two racks. */
+const RACK_SWITCH_ROOM = 56
 
 /** The heights of the next three views count from the lower edge of the console. */
 /** The sign-in form is on the screen of the console. */
@@ -50,10 +55,12 @@ const CLOSE_UP_VIEW: View = {
 /** The sign-in form stands next to the rack or below it. */
 const SIGN_IN_BESIDE: View = { target: [0, 0.21, 0.6], from: [-0.4, 0.2, 0.9], fit: [5.6, 5.6] }
 
-const raise = ({ target: [x, y, z], ...view }: View, height: number): View => ({ ...view, target: [x, y + height, z] })
+const shift = ({ target: [x, y, z], ...view }: View, side: number, height: number): View => ({ ...view, target: [x + side, y + height, z] })
+/** The same from the other side. */
+const mirror = ({ target: [x, y, z], from: [side, up, front], fit }: View): View => ({ target: [-x, y, z], from: [-side, up, front], fit })
 
 /** A taller rack is seen from further away. */
-const wholeRack = (view: View, { extra }: RackPlan): View => ({ ...raise(view, extra / 2), fit: [view.fit[0], view.fit[1] + extra] })
+const wholeRack = (view: View, side: number, { extra }: RackRow): View => ({ ...shift(view, side, extra / 2), fit: [view.fit[0], view.fit[1] + extra] })
 
 /** Room for the names next to the rack, in pixels: the line, and about the width of the longest name. */
 const nameRoom = (names: string[], compact: boolean) => {
@@ -85,11 +92,19 @@ export function CameraRig() {
   const camera = useThree((state) => state.camera)
   const hasNames = useApp((state) => state.signs)
   const names = useNames()
+  const inView = useRackInView()
   const bars = useFrameSize()
-  const plan = useRackPlan()
+  const row = useRackRow()
+  const pair = row.racks.length > 1
   // On small windows the scale of the heat view lies below the rack instead of beside it.
   const scaleRoom = useApp((state) => state.heat) && width < PAGE_BREAKPOINT ? HEAT_SCALE_ROOM : 0
-  const longestName = names.reduce((longest, [, name]) => (name.length > longest.length ? name : longest), '')
+  const switchRoom = pair && inView !== null ? RACK_SWITCH_ROOM : 0
+  /** The names of the left one of two racks stand at its left side. */
+  const longestOf = (left: boolean) =>
+    names
+      .filter(([id]) => (pair && row.places[id]?.rack === 0) === left && (inView === null || row.places[id]?.rack === inView))
+      .reduce((longest, [, name]) => (name.length > longest.length ? name : longest), '')
+  const [leftName, rightName] = [longestOf(true), longestOf(false)]
 
   useEffect(() => {
     const rig = controls.current
@@ -97,12 +112,12 @@ export function CameraRig() {
     const compact = width < PAGE_BREAKPOINT
     const formOutside = locked && !fitsConsole(width, height)
     const consoleView = formOutside ? SIGN_IN_BESIDE : locked ? SIGN_IN_VIEW : CLOSE_UP_VIEW
-    const opened = selected && plan.heights[selected]
-    const unlockedView =
-      inside && opened !== undefined && opened !== null
-        ? raise(INSIDE_VIEW, opened)
-        : wholeRack(beside ? PAGE_VIEW : RACK_VIEW, plan)
-    const { target, from, fit } = locked || closeUp ? raise(consoleView, plan.heights.console) : unlockedView
+    const opened = selected && row.places[selected]
+    const side = inView === null ? 0 : row.racks[inView].x
+    // The left one of two racks is seen from the right, so that its names have nothing behind them.
+    const single = pair && inView === 0 ? mirror(RACK_VIEW) : RACK_VIEW
+    const unlockedView = inside && opened ? shift(INSIDE_VIEW, opened.x, opened.y) : wholeRack(beside ? PAGE_VIEW : inView === null ? ROW_VIEW : single, side, row)
+    const { target, from, fit } = locked || closeUp ? shift(consoleView, row.console.x, row.console.y) : unlockedView
 
     // Space at each side that something else covers. The page of a device is on the right or, on small windows, below.
     const covered = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -116,9 +131,9 @@ export function CameraRig() {
         covered.right = width * PAGE_WIDTH_RATIO
         covered.bottom = bars.timeline
       } else {
-        covered.left = bars.left
-        covered.bottom = bars.bottom + bars.timeline + scaleRoom
-        covered.right = hasNames ? nameRoom([longestName], compact) : 0
+        covered.left = bars.left + (hasNames && leftName ? nameRoom([leftName], compact) : 0)
+        covered.bottom = bars.bottom + bars.timeline + scaleRoom + switchRoom
+        covered.right = hasNames && rightName ? nameRoom([rightName], compact) : 0
       }
     }
 
@@ -135,7 +150,7 @@ export function CameraRig() {
     rig.setFocalOffset(((covered.right - covered.left) / 2) * worldPerPixel, ((covered.bottom - covered.top) / 2) * worldPerPixel, 0, smooth)
     started.current = true
 
-  }, [camera, locked, selected, beside, inside, closeUp, width, height, hasNames, longestName, scaleRoom, plan, bars])
+  }, [camera, locked, selected, beside, inside, closeUp, width, height, hasNames, leftName, rightName, scaleRoom, switchRoom, row, pair, inView, bars])
 
   useEffect(() => {
     const rig = controls.current
@@ -182,7 +197,7 @@ export function CameraRig() {
       makeDefault
       enabled={!locked && !closeUp}
       minDistance={3}
-      maxDistance={48 + plan.extra * 3}
+      maxDistance={48 + row.extra * 3}
       minPolarAngle={0.25}
       maxPolarAngle={1.52}
       smoothTime={SMOOTH_TIME}

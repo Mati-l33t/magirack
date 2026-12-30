@@ -47,6 +47,9 @@ type Signs struct {
 	Firewall string         `json:"firewall"`
 	Switch   string         `json:"switch"`
 	UPS      string         `json:"ups"`
+	// Racks holds the number of the rack for the devices that are not in the
+	// first one. Its keys are the names from the browser, as in "docker/3".
+	Racks map[string]int `json:"racks"`
 }
 
 func (s *Store) Signs() (Signs, error) {

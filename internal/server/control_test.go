@@ -86,7 +86,11 @@ func powerServer(t *testing.T, orders *[]string) *httptest.Server {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api2/json")
 		if r.Method == http.MethodPost {
-			if !strings.Contains(r.Header.Get("Authorization"), "magirack-control@pve!power=secret") {
+			key := "magirack-control@pve!power=secret"
+			if strings.HasSuffix(path, "/vzdump") {
+				key = "magirack-backup@pve!backup=secret"
+			}
+			if !strings.Contains(r.Header.Get("Authorization"), key) {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
@@ -95,6 +99,9 @@ func powerServer(t *testing.T, orders *[]string) *httptest.Server {
 			return
 		}
 		answer, ok := answers[path]
+		if path == "/access/permissions" && strings.Contains(r.Header.Get("Authorization"), "magirack-backup@pve!backup=secret") {
+			answer = `{"/vms":{"VM.Backup":1},"/storage/vault":{"Datastore.AllocateSpace":1}}`
+		}
 		if !ok {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -150,6 +157,53 @@ func TestGuestControl(t *testing.T) {
 
 	app.expect(http.StatusNoContent, app.send("DELETE", "/api/proxmox/1/control", ""))
 	app.expect(http.StatusConflict, power("stop"))
+	if len(orders) != 1 {
+		t.Errorf("orders after turning it off = %q", orders)
+	}
+}
+
+func TestGuestBackup(t *testing.T) {
+	var orders []string
+	server := powerServer(t, &orders)
+	app := newApp(t)
+	backup := func() *httptest.ResponseRecorder { return app.send("POST", "/api/guests/1.101/backup", "{}") }
+	app.expect(http.StatusUnauthorized, backup())
+	app.setUp()
+	form := fmt.Sprintf(`{"address":%q,"tokenId":"magirack@pve!monitor","secret":"other","fingerprint":%q}`,
+		server.URL, certificate.Fingerprint(server.Certificate()))
+	app.expect(http.StatusNoContent, app.send("POST", "/api/proxmox", form))
+
+	code := func(id string) string {
+		return `{"code":"` + base64.StdEncoding.EncodeToString([]byte(`{"full-tokenid":"`+id+`","value":"secret"}`)) + `"}`
+	}
+	enable := code("magirack-backup@pve!backup")
+	app.expect(http.StatusConflict, app.send("PUT", "/api/proxmox/1/backups", enable))
+	app.enableTwoFactor()
+	app.expect(http.StatusConflict, backup())
+	// The token for start and stop must not be taken for this.
+	app.expect(http.StatusBadGateway, app.send("PUT", "/api/proxmox/1/backups", code("magirack-control@pve!power")))
+	app.expect(http.StatusNoContent, app.send("PUT", "/api/proxmox/1/backups", enable))
+	if body := app.send("GET", "/api/proxmox/1/backups", "").Body.String(); !strings.Contains(body, `"storage":"vault"`) || strings.Contains(body, "secret") {
+		t.Errorf("control = %s", body)
+	}
+	app.expect(http.StatusConflict, app.send("POST", "/api/guests/1.101/power", `{"action":"stop"}`))
+
+	deadline := time.Now().Add(5 * time.Second)
+	response := backup()
+	for response.Code == http.StatusBadGateway && time.Now().Before(deadline) {
+		// The monitor has not seen the guests yet.
+		time.Sleep(20 * time.Millisecond)
+		response = backup()
+	}
+	app.expect(http.StatusNoContent, response)
+	app.expect(http.StatusConflict, backup())
+	if len(orders) != 1 || orders[0] != "/nodes/pve/vzdump" {
+		t.Errorf("orders = %q", orders)
+	}
+	app.expect(http.StatusNotFound, app.send("POST", "/api/guests/1.999/backup", "{}"))
+
+	app.expect(http.StatusNoContent, app.send("DELETE", "/api/proxmox/1/backups", ""))
+	app.expect(http.StatusConflict, backup())
 	if len(orders) != 1 {
 		t.Errorf("orders after turning it off = %q", orders)
 	}

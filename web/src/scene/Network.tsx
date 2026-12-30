@@ -4,13 +4,13 @@ import { useMemo, useRef } from 'react'
 import { Color, MathUtils, ShaderMaterial } from 'three'
 import type { Material } from 'three'
 import type { DeviceId, NasId, SwitchPort, Telemetry } from '../data/types'
-import { useApp } from '../state/app'
 import { readComputer, useComputers } from '../state/computers'
 import type { ComputerId } from '../state/computers'
 import { findNas, useNasServers } from '../state/nas'
 import { isNas } from '../state/route'
 import { useTelemetry } from '../state/telemetry'
-import { at, internetRoute, LANE, linkRoute, patchRoute, patchStrap, ringAt, SIDE, sideRoute, STRAP } from './cableRoutes'
+import { at, crossLink, DROP, internetRoute, LANE, linkRoute, moved, patchRoute, patchStrap, routesFrom, SIDE, STRAP } from './cableRoutes'
+import type { MachineId, SideCables } from './cableRoutes'
 import { Device } from './Device'
 import { drawFirewall } from './displayPictures'
 import layout from './layout.json'
@@ -21,7 +21,7 @@ import type { Position } from './parts'
 import { PanelDisplay } from './PanelDisplay'
 import { BackPanel, InstancedPart, PartMesh } from './PartMesh'
 import { power } from './power'
-import type { RackPlan } from './rackLayout'
+import { useRackRow } from './rackLayout'
 import { useSkin } from './skin'
 import { bundle, curveThrough, tube } from './tubes'
 import { useDisposal } from './useDisposal'
@@ -178,18 +178,20 @@ export function Firewall({ y }: { y: number }) {
   )
 }
 
-/** Straps that hold the cables on the left side together. */
-function Straps({ from, targets }: { from: number; targets: number[] }) {
+/** Straps that hold the cables on the left side of a rack together. */
+function Straps({ x, from, targets, arriving = false }: SideCables) {
   const { materials } = useSkin()
   const width = targets.length * LANE + 0.05
-  const middle = -SIDE - ((targets.length - 1) * LANE) / 2
+  const middle = x - SIDE - ((targets.length - 1) * LANE) / 2
   const lowest = Math.min(...targets)
   const places: { at: Position; size: Position }[] = [
-    { at: [STRAP, from - 0.01, 0.27 + width / 2], size: [0.1, 0.09, width] },
+    ...(arriving ? [] : [{ at: [x + STRAP, from - 0.01, 0.27 + width / 2] as Position, size: [0.1, 0.09, width] as Position }]),
     { at: [middle, from - 0.55, -0.26], size: [width, 0.1, 0.09] },
     { at: [middle, (from + lowest) / 2, -0.31], size: [width, 0.1, 0.09] },
   ]
-  return places.map((place) => <Strap key={place.at.join()} {...place} material={materials.rubber} />)
+  // A cable that does not run down the post leaves the straps empty.
+  const held = from - lowest > DROP ? places : places.slice(0, arriving ? 0 : 1)
+  return held.map((place) => <Strap key={place.at.join()} {...place} material={materials.rubber} />)
 }
 
 function Strap({ at: position, size, material }: { at: Position; size: Position; material: Material }) {
@@ -227,8 +229,6 @@ type RackLinks = Partial<Record<DeviceId, number>>
 const FIREWALL_LINK = 1
 const NAS_LINK = 11
 const USUAL_LINKS = [9, 13, 15, 7, 5, 3]
-
-type MachineId = ComputerId | NasId
 
 /** Ports whose cables are drawn individually because the other end is in the rack. */
 function useRackLinks(servers: ComputerId[], nasServers: NasId[]): RackLinks {
@@ -296,55 +296,65 @@ function MachineCable({ id, points, color }: { id: MachineId; points: Position[]
   return <Cable points={points} color={color} traffic={traffic} />
 }
 
-export function Cabling({ heights }: Pick<RackPlan, 'heights'>) {
+export function Cabling() {
   const { theme } = useSkin()
   const { ring } = usePart('rack')
-  const { firewall, switch: hasSwitch } = useApp((state) => state.integrations)
+  const { places } = useRackRow()
   const servers = useComputers()
   const nasServers = useNasServers()
   const links = useRackLinks(servers, nasServers)
   const quiet = theme === 'dark' ? '#17181a' : '#3a3b3f'
+  const network = places.switch
+  const firewall = places.firewall
+  const start = network ?? firewall
 
-  const routes = useMemo(() => {
-    const from = hasSwitch ? heights.switch : heights.firewall
-    const uplink = switchPort(links.firewall ?? FIREWALL_LINK)
-    return {
-      machines: [...servers, ...nasServers].flatMap((id, index) => {
-        const link = links[id]
-        const port = hasSwitch ? link && switchPort(link) : directPort(id, servers, nasServers)
-        return port ? [{ id, points: sideRoute(port, from, heights[id], isNas(id) ? layout.nas : layout.server, index) }] : []
-      }),
-      link: linkRoute(uplink, heights.switch, lanPort, heights.firewall),
-      internet: internetRoute(wanPort, heights.firewall),
-    }
-  }, [heights, hasSwitch, links, servers, nasServers])
+  const { machines, straps, rings } = useMemo(() => {
+    if (!start) return { machines: [], straps: [], rings: [] }
+    return routesFrom(start, places, [...servers, ...nasServers], (id) => {
+      const port = network ? links[id] && switchPort(links[id]) : directPort(id, servers, nasServers)
+      return port || null
+    })
+  }, [places, start, network, links, servers, nasServers])
+  const uplink = useMemo(() => switchPort(links.firewall ?? FIREWALL_LINK), [links])
+  const link = useMemo(() => {
+    if (!network || !firewall) return null
+    if (network.rack === firewall.rack) return moved(linkRoute(uplink, network.y, lanPort, firewall.y), network.x)
+    const [from, to] = [moved([at(uplink, network.y)], network.x), moved([at(lanPort, firewall.y)], firewall.x)]
+    return crossLink(from[0], network.x, to[0], firewall.x, machines.length)
+  }, [network, firewall, uplink, machines])
+  const internet = useMemo(() => firewall && moved(internetRoute(wanPort, firewall.y), firewall.x), [firewall])
 
-  const networked = hasSwitch || firewall
-  const from = hasSwitch ? heights.switch : heights.firewall
-  const drawn = useMemo(() => routes.machines.map(({ points }) => points), [routes])
+  const drawn = useMemo(() => machines.map(({ points }) => points), [machines])
   const sockets = useMemo(() => drawn.map((points): Position => at(points[points.length - 1], 0, 0.06)), [drawn])
-  // The other devices are too short to reach the rings.
-  const rings = useMemo(() => routes.machines.filter(({ id }) => !isNas(id)).map(({ id }) => ringAt(heights[id])), [routes, heights])
-  const targets = routes.machines.map(({ id }) => heights[id])
   return (
     <>
-      {networked && routes.machines.map(({ id, points }) => <MachineCable key={id} id={id} points={points} color={ORANGE[theme]} />)}
-      {networked && targets.length > 0 && <Straps from={from} targets={targets} />}
-      {networked && <Plugs ports={drawn.map(([[x, y]]) => [x, y - from, 0])} height={from} />}
-      {networked && <BackPlugs sockets={sockets} />}
-      {networked && rings.length > 0 && <InstancedPart pieces={ring} positions={rings} />}
-      {hasSwitch && <PatchCables height={heights.switch} color={quiet} links={links} />}
-      {hasSwitch && firewall && (
+      {start && (
         <>
-          <Cable points={routes.link} color={ORANGE[theme]} traffic={(telemetry) => telemetry.firewall?.download ?? 0} reverse />
-          <Plugs ports={[switchPort(links.firewall ?? FIREWALL_LINK)]} height={heights.switch} />
-          <Plugs ports={[lanPort]} height={heights.firewall} />
+          {machines.map(({ id, points }) => (
+            <MachineCable key={id} id={id} points={points} color={ORANGE[theme]} />
+          ))}
+          {straps.map((group) => (
+            <Straps key={group.x} {...group} />
+          ))}
+          <Plugs ports={drawn.map(([[x, y]]) => [x, y - start.y, 0])} height={start.y} />
+          <BackPlugs sockets={sockets} />
+          {rings.length > 0 && <InstancedPart pieces={ring} positions={rings} />}
         </>
       )}
-      {firewall && (
+      {network && (
+        <group position-x={network.x}>
+          <PatchCables height={network.y} color={quiet} links={links} />
+          {firewall && <Plugs ports={[uplink]} height={network.y} />}
+        </group>
+      )}
+      {link && <Cable points={link} color={ORANGE[theme]} traffic={(telemetry) => telemetry.firewall?.download ?? 0} reverse />}
+      {firewall && internet && (
         <>
-          <Cable points={routes.internet} color={quiet} traffic={(telemetry) => telemetry.firewall?.download ?? 0} reverse />
-          <Plugs ports={[wanPort]} height={heights.firewall} quiet />
+          <Cable points={internet} color={quiet} traffic={(telemetry) => telemetry.firewall?.download ?? 0} reverse />
+          <group position-x={firewall.x}>
+            {network && <Plugs ports={[lanPort]} height={firewall.y} />}
+            <Plugs ports={[wanPort]} height={firewall.y} quiet />
+          </group>
         </>
       )}
     </>

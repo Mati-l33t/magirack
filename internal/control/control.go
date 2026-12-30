@@ -1,5 +1,5 @@
-// Package control starts and stops guests, containers and virtual machines, and
-// opens the consoles of guests.
+// Package control starts and stops guests, containers and virtual machines, opens
+// the consoles of guests and makes backups of them.
 //
 // It is off until the owner turns it on for a server, uses keys of its own and
 // refuses everything while two-factor login is off.
@@ -25,6 +25,7 @@ type GuestAccess int
 const (
 	GuestPower GuestAccess = iota
 	GuestConsoles
+	GuestBackups
 )
 
 const (
@@ -38,6 +39,9 @@ var (
 	ErrOff       = errors.New("start and stop is turned off for this server")
 	ErrNoConsole = errors.New("consoles are turned off")
 	ErrNoServer  = errors.New("connect the server first")
+	ErrNothing   = errors.New("there is nothing to start or stop on this server")
+	ErrNoBackups = errors.New("making backups is turned off for this server")
+	ErrSaving    = errors.New("a backup of it is already running")
 )
 
 // CodeError explains what is wrong with a code that the owner has pasted.
@@ -58,11 +62,15 @@ type Control struct {
 	// closeConsoles ends every console that was opened since the last Load.
 	closeConsoles context.CancelFunc
 	open          context.Context
+
+	// ordering is held while a backup is started, so that two orders cannot start the same one.
+	ordering sync.Mutex
 }
 
 // tokens are nil for what the owner does not allow.
 type tokens struct {
 	power, consoles *proxmox.Token
+	backups         *proxmox.BackupKey
 }
 
 func New(auth *auth.Auth, store *store.Store, monitor *monitor.Service, log *slog.Logger) *Control {
@@ -85,7 +93,7 @@ func (c *Control) Load() error {
 	}
 	for _, server := range servers {
 		if server.Connection != nil {
-			c.guests[server.ID] = tokens{server.Power, server.Consoles}
+			c.guests[server.ID] = tokens{server.Power, server.Consoles, server.Backups}
 		}
 	}
 	if c.nas, err = c.nasControllers(); err != nil {
@@ -97,10 +105,14 @@ func (c *Control) Load() error {
 	}
 	allowed := monitor.Control{NAS: map[int]bool{}, Servers: map[int]monitor.HostControl{}}
 	for id, tokens := range c.guests {
-		allowed.Servers[id] = monitor.HostControl{
+		access := monitor.HostControl{
 			Guests:   state.Enabled && tokens.power != nil,
 			Consoles: state.Enabled && tokens.consoles != nil,
 		}
+		if state.Enabled && tokens.backups != nil {
+			access.Backups = tokens.backups.Storage
+		}
+		allowed.Servers[id] = access
 	}
 	for id := range c.nas {
 		allowed.NAS[id] = state.Enabled
@@ -116,21 +128,31 @@ type Info struct {
 	TwoFactor bool `json:"twoFactor"`
 	// Commands prepare the server, or are empty when the browser knows them.
 	Commands string `json:"commands"`
+	// Storage is where new backups go.
+	Storage string `json:"storage,omitempty"`
 }
 
 func (c *Control) Guests(server int, access GuestAccess) (Info, error) {
 	state, err := c.auth.TwoFactor()
-	return Info{Enabled: c.token(server, access) != nil, TwoFactor: state.Enabled}, err
+	info := Info{TwoFactor: state.Enabled}
+	known := c.tokensOf(server)
+	switch access {
+	case GuestConsoles:
+		info.Enabled = known.consoles != nil
+	case GuestBackups:
+		if info.Enabled = known.backups != nil; info.Enabled {
+			info.Storage = known.backups.Storage
+		}
+	default:
+		info.Enabled = known.power != nil
+	}
+	return info, err
 }
 
-// token returns nil when the owner does not allow the access.
-func (c *Control) token(server int, access GuestAccess) *proxmox.Token {
+func (c *Control) tokensOf(server int) tokens {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if access == GuestConsoles {
-		return c.guests[server].consoles
-	}
-	return c.guests[server].power
+	return c.guests[server]
 }
 
 // EnableGuests tests the token before saving it. Load has to follow.
@@ -142,37 +164,45 @@ func (c *Control) EnableGuests(ctx context.Context, server int, access GuestAcce
 	if watched == nil {
 		return ErrNoServer
 	}
-	if err := testToken(ctx, watched.Path(), access, token); err != nil {
-		return err
-	}
-	return c.saveToken(server, access, &token)
-}
-
-func (c *Control) saveToken(server int, access GuestAccess, token *proxmox.Token) error {
-	if access == GuestConsoles {
-		return c.store.SaveProxmoxConsoles(server, token)
-	}
-	return c.store.SaveProxmoxPower(server, token)
-}
-
-func testToken(ctx context.Context, connection proxmox.Connection, access GuestAccess, token proxmox.Token) error {
-	if access == GuestConsoles {
+	connection := watched.Path()
+	switch access {
+	case GuestConsoles:
 		consoles, err := proxmox.NewConsoles(connection, token)
 		if err != nil {
 			return err
 		}
-		return consoles.Test(ctx)
+		if err := consoles.Test(ctx); err != nil {
+			return err
+		}
+		return c.store.SaveProxmoxConsoles(server, &token)
+	case GuestBackups:
+		storage, err := proxmox.FindBackupStorage(ctx, connection, token)
+		if err != nil {
+			return err
+		}
+		return c.store.SaveProxmoxBackups(server, &proxmox.BackupKey{Token: token, Storage: storage})
+	default:
+		controller, err := proxmox.NewController(connection, token)
+		if err != nil {
+			return err
+		}
+		if err := controller.Test(ctx); err != nil {
+			return err
+		}
+		return c.store.SaveProxmoxPower(server, &token)
 	}
-	controller, err := proxmox.NewController(connection, token)
-	if err != nil {
-		return err
-	}
-	return controller.Test(ctx)
 }
 
 // DisableGuests forgets a token. Load has to follow.
 func (c *Control) DisableGuests(server int, access GuestAccess) error {
-	return c.saveToken(server, access, nil)
+	switch access {
+	case GuestConsoles:
+		return c.store.SaveProxmoxConsoles(server, nil)
+	case GuestBackups:
+		return c.store.SaveProxmoxBackups(server, nil)
+	default:
+		return c.store.SaveProxmoxPower(server, nil)
+	}
 }
 
 func (c *Control) needTwoFactor() error {
@@ -188,7 +218,7 @@ func (c *Control) PowerGuest(ctx context.Context, guest store.GuestKey, action, 
 	if err := c.needTwoFactor(); err != nil {
 		return "", err
 	}
-	token := c.token(guest.Server, GuestPower)
+	token := c.tokensOf(guest.Server).power
 	if token == nil {
 		return "", ErrOff
 	}
@@ -207,6 +237,40 @@ func (c *Control) PowerGuest(ctx context.Context, guest store.GuestKey, action, 
 	task, err = controller.Power(ctx, node, kind, guest.Guest, action)
 	c.log.Info("guest control", "action", action, "server", node, "guest", guest.Guest, "address", address, "error", err)
 	return task, err
+}
+
+// BackupGuest starts to save a guest. The monitor follows the task.
+func (c *Control) BackupGuest(ctx context.Context, guest store.GuestKey, address string) error {
+	if err := c.needTwoFactor(); err != nil {
+		return err
+	}
+	key := c.tokensOf(guest.Server).backups
+	if key == nil {
+		return ErrNoBackups
+	}
+	watched, err := c.monitor.Guest(guest)
+	if err != nil {
+		return err
+	}
+	node, _, err := watched.LocateGuest(guest.Guest)
+	if err != nil {
+		return err
+	}
+	saver, err := proxmox.NewSaver(watched.Path(), *key)
+	if err != nil {
+		return err
+	}
+	c.ordering.Lock()
+	defer c.ordering.Unlock()
+	if watched.Saving(guest.Guest) {
+		return ErrSaving
+	}
+	task, err := saver.Backup(ctx, node, guest.Guest)
+	c.log.Info("guest backup", "server", node, "guest", guest.Guest, "storage", key.Storage, "address", address, "error", err)
+	if err == nil {
+		watched.FollowBackup(node, guest.Guest, task)
+	}
+	return err
 }
 
 // UseConsole opens the console of a guest and passes it on. The context given to

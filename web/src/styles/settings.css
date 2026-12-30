@@ -474,18 +474,22 @@
   border-top: 1px solid var(--line);
 }
 
-.sign-settings form label {
+.sign-row {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
   align-items: center;
   gap: 6px 16px;
 }
 
-.sign-settings form label span {
+.sign-settings form[data-places='true'] .sign-row {
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+}
+
+.sign-row > label {
   color: var(--muted);
 }
 
-.sign-settings form div {
+.sign-save {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -588,8 +592,16 @@
     align-items: center;
   }
 
-  .sign-settings form label {
+  .sign-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sign-settings form[data-places='true'] .sign-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .sign-row > label {
+    grid-column: 1 / -1;
   }
 
   .steps > li {
