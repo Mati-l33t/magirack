@@ -34,7 +34,7 @@ func TestBackupResults(t *testing.T) {
 		t.Fatalf("results = %+v, want only the two finished guests", results)
 	}
 	first, second := results[100], results[101]
-	if !first.OK || first.Size != "543MB" || first.StartedAt != 1000 || *first.Duration != 90 {
+	if !first.OK || first.Size != "543 MB" || first.StartedAt != 1000 || *first.Duration != 90 {
 		t.Errorf("guest 100 = %+v", first)
 	}
 	if second.OK || second.Error != "no space left on device" || second.StartedAt != 1090 || *second.Duration != 10 {
@@ -176,6 +176,20 @@ func TestReadBackupTask(t *testing.T) {
 	if entry := readBackupTask(running, waiting); entry.ended || entry.saving != 101 || len(entry.results) != 0 {
 		t.Errorf("running = %+v", entry)
 	}
+	machine := append(waiting,
+		"INFO: Starting Backup of VM 101 (qemu)", "INFO: scsi0: dirty-bitmap status: created new",
+		"INFO:   0% (164.0 MiB of 32.0 GiB) in 3s, read: 54.7 MiB/s, write: 51.2 MiB/s",
+		"INFO:  42% (13.4 GiB of 32.0 GiB) in 1m 5s, read: 210.0 MiB/s, write: 180.3 MiB/s", "INFO: 90% is not a progress line")
+	if entry := readBackupTask(running, machine); entry.startedAt != 1000 || entry.progress == nil || *entry.progress != 0.42 {
+		t.Errorf("progress = %+v", entry)
+	}
+	container := append(waiting, "INFO: got global lock", "INFO: Starting Backup of VM 101 (lxc)")
+	if entry := readBackupTask(running, container); entry.progress != nil || entry.waiting {
+		t.Errorf("a container has no percentage: %+v", entry)
+	}
+	if entry := readBackupTask(running, waiting); !entry.waiting {
+		t.Error("it waits for another backup")
+	}
 	job := proxmox.Task{ID: "task", StartedAt: number(1000)}
 	if entry := readBackupTask(job, strings.Split(backupLog, "\n")); entry.saving != 0 || len(entry.results) != 2 {
 		t.Errorf("job with several guests = %+v", entry)
@@ -201,10 +215,16 @@ func TestFollowBackup(t *testing.T) {
 	if watched.Saving(101) || watched.expectsBackup(host) {
 		t.Error("nothing runs yet")
 	}
+	took := 180.0
+	earlier["older"] = backupTask{ended: true, results: map[int]BackupResult{101: {OK: true, StartedAt: 50, Duration: &took}, 100: {OK: true}}}
+	earlier["failed"] = backupTask{ended: true, results: map[int]BackupResult{101: {StartedAt: 90, Duration: new(1.0)}}}
 	watched.FollowBackup("pve", 101, "UPID:pve:1")
 	watched.FollowBackup("gone", 102, "UPID:gone:1")
-	if !watched.Saving(101) || watched.Saving(100) || watched.Saving(102) || len(earlier) != 1 {
+	if !watched.Saving(101) || watched.Saving(100) || watched.Saving(102) || len(earlier) != 3 {
 		t.Errorf("tasks = %+v", watched.nodes["pve"].details.backupTasks)
+	}
+	if backup := watched.runningBackup(101); backup.TaskID != "UPID:pve:1" || backup.StartedAt == 0 || backup.Progress != nil || backup.Usual == nil || *backup.Usual != took {
+		t.Errorf("running = %+v", backup)
 	}
 	if watched.expectsBackup(host) {
 		t.Error("Proxmox needs a moment")

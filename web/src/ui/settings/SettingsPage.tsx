@@ -14,6 +14,7 @@ import { AboutSettings } from './AboutSettings'
 import { AddDevice } from './AddDevice'
 import type { DeviceChoice } from './AddDevice'
 import { AlertSettings } from './AlertSettings'
+import { BackupServerSettings } from './BackupServerSettings'
 import { BrandSettings } from './BrandSettings'
 import { useConnectionStates } from './connectionState'
 import { DockerSettings } from './DockerSettings'
@@ -133,12 +134,13 @@ interface Section extends DeviceChoice {
 const DEVICES: Section[] = [
   { id: 'proxmox', name: 'Proxmox', detail: 'Servers, VMs and containers', several: true, body: ProxmoxSettings },
   {
-    id: 'nas',
-    name: 'NAS',
-    detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu, and Proxmox Backup Server',
+    id: 'backup-server',
+    name: 'Proxmox Backup Server',
+    detail: 'Backups of every machine, damaged ones, storage and failed jobs',
     several: true,
-    body: NasSettings,
+    body: BackupServerSettings,
   },
+  { id: 'nas', name: 'NAS', detail: 'OpenMediaVault, TrueNAS, Debian or Ubuntu', several: true, body: NasSettings },
   { id: 'docker', name: 'Docker', detail: 'Servers with containers, also those that you manage with Portainer', several: true, body: DockerSettings },
   {
     id: 'pfsense',

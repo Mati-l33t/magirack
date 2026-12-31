@@ -161,8 +161,8 @@ type Guest struct {
 	Apps     []store.App `json:"apps"`
 	// Self is true for the guest in which MagiRack runs.
 	Self bool `json:"self"`
-	// Saving is true while a backup is made of the guest.
-	Saving bool `json:"saving,omitempty"`
+	// Backup is the one that is being made of the guest. It is nil while none runs.
+	Backup *RunningBackup `json:"backup,omitempty"`
 
 	// locked is true while Proxmox works on the guest, for example during a backup.
 	locked bool
@@ -234,9 +234,7 @@ type GuestBackup struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	// Scheduled tells whether a backup job covers the guest.
-	Scheduled bool `json:"scheduled"`
-	// Running is true while the guest is saved. Last is still the one before.
-	Running     bool          `json:"running"`
+	Scheduled   bool          `json:"scheduled"`
 	Last        *BackupResult `json:"last"`
 	LastSuccess *BackupResult `json:"lastSuccess"`
 }

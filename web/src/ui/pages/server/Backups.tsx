@@ -1,10 +1,10 @@
 import { source } from '../../../data/source'
-import type { Backups as BackupData } from '../../../data/types'
+import type { Backups as BackupData, RunningBackup } from '../../../data/types'
 import { useHost, useHostId } from '../../../state/hosts'
 import { guestPage, openPage, openSettings } from '../../../state/route'
 import { useIsOwner } from '../../../state/session'
 import { useRequest } from '../../../state/useRequest'
-import { ago, duration, moment } from '../../format'
+import { ago, duration, moment, percent } from '../../format'
 
 const REFRESH_SECONDS = 60
 
@@ -15,8 +15,8 @@ const urgency = ({ last, scheduled }: Entry) => (last && !last.ok ? 0 : !schedul
 const byUrgency = (a: Entry, b: Entry) =>
   urgency(a) - urgency(b) || (a.lastSuccess?.startedAt ?? 0) - (b.lastSuccess?.startedAt ?? 0) || a.name.localeCompare(b.name)
 
-function Result({ last, scheduled, running }: Entry) {
-  if (running) return <span className="status" data-status="ok">Running</span>
+function Result({ last, scheduled, backup }: Entry & { backup: RunningBackup | undefined }) {
+  if (backup) return <span className="status" data-status="ok">Running{backup.progress !== null && ` ${percent(backup.progress)}`}</span>
   if (last && !last.ok) return <span className="status" data-status="failed" data-tip={last.error || undefined}>Failed</span>
   if (!scheduled) return <span className="status" data-status="warning">No backup job</span>
   if (!last) return <span className="status" data-status="unknown">Not run yet</span>
@@ -25,7 +25,8 @@ function Result({ last, scheduled, running }: Entry) {
 
 export function Backups() {
   const host = useHostId()
-  const { control } = useHost()
+  const { control, guests } = useHost()
+  const running = new Map(guests.map(({ key, backup }) => [key, backup]))
   const owner = useIsOwner()
   const { data, error } = useRequest(`backups ${host}`, () => source.backups(host), REFRESH_SECONDS)
   if (!data) return <p className="empty">{error ?? 'Reading the backup history'}</p>
@@ -76,7 +77,7 @@ export function Backups() {
                   </button>
                 </th>
                 <td>
-                  <Result {...guest} />
+                  <Result {...guest} backup={running.get(guest.key)} />
                 </td>
                 <td>
                   {guest.lastSuccess ? (

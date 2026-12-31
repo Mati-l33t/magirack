@@ -2,11 +2,11 @@ import { createContext, useContext } from 'react'
 import type { BoxId, NasStatus, Telemetry } from '../data/types'
 import { useApp } from './app'
 import { isDocker, isNas, numberOf } from './route'
+import { BACKUP_SERVER } from './servers'
 import { useTelemetry } from './telemetry'
 
 export const OPENMEDIAVAULT = 'OpenMediaVault'
 export const TRUENAS = 'TrueNAS'
-export const BACKUP_SERVER = 'Proxmox Backup Server'
 
 /** Reads a NAS or a Docker server, which is missing while it is not connected. */
 export const findNas = ({ nasServers, dockers }: Telemetry, id: BoxId) =>

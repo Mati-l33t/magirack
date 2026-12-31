@@ -37,4 +37,4 @@ function Guide({ commands, server, onConnected }: GuideProps) {
 const LEAD =
   'MagiRack reads the containers from Docker itself, so it does not matter whether you use Portainer, Compose or the command line. It only reads and never needs your password.'
 
-export const DockerSettings = () => <NasServers kind="docker" lead={LEAD} guide={Guide} />
+export const DockerSettings = () => <NasServers section="docker" lead={LEAD} guide={Guide} />

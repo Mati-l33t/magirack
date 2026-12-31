@@ -174,10 +174,18 @@ export function setDemoPower(key: string, running: boolean) {
   powerChanges.set(key, [...(powerChanges.get(key) ?? []), { running, since: Date.now() / 1000 }])
 }
 
-const savedUntil = new Map<string, number>()
+const demoBackups = new Map<string, { taskId: string; startedAt: number; seconds: number }>()
 
-/** Records that a backup of a guest runs until then. */
-export const setDemoSaving = (key: string, until: number) => void savedUntil.set(key, until)
+/** Records that a backup of a guest starts now. */
+export const setDemoBackup = (key: string, taskId: string, seconds: number) => void demoBackups.set(key, { taskId, startedAt: Date.now() / 1000, seconds })
+
+/** Like in Proxmox, only a virtual machine has a percentage. */
+function runningBackup(key: string, kind: Guest['kind'], time: number): Guest['backup'] {
+  const backup = demoBackups.get(key)
+  if (!backup || time < backup.startedAt || time >= backup.startedAt + backup.seconds) return undefined
+  const { taskId, startedAt, seconds } = backup
+  return { taskId, waiting: false, startedAt, progress: kind === 'vm' ? Math.floor(((time - startedAt) / seconds) * 100) / 100 : null, usual: seconds }
+}
 
 const NETWORKS: [name: string, device: string, address: string, devices: number, share: number][] = [
   ['WAN', 'igb0', '198.51.100.24', 1, 1],
@@ -279,7 +287,7 @@ function demoGuest(time: number, host: DemoHost, position: number, index: number
     tags: [],
     apps: profile?.apps ?? [],
     self: false,
-    saving: time < (savedUntil.get(key) ?? 0),
+    backup: runningBackup(key, kind, time),
   }
 }
 

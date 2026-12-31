@@ -3,6 +3,12 @@ import type { SettingsSection } from '../../state/route'
 import { DeviceIcon } from '../DeviceIcon'
 
 const SHAPES: Partial<Record<SettingsSection, ReactNode>> = {
+  'backup-server': (
+    <>
+      <rect x="3" y="4" width="18" height="5.4" rx="1.8" />
+      <path d="M4.8 9.4v8.1a2.5 2.5 0 0 0 2.5 2.5h9.4a2.5 2.5 0 0 0 2.5-2.5V9.4M9.6 13.4h4.8" />
+    </>
+  ),
   websites: (
     <>
       <circle cx="12" cy="12" r="8.8" />

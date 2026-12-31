@@ -11,7 +11,7 @@ const POWER_TASKS: Record<Order, { label: string; seconds: number }> = {
   shutdown: { label: 'Shut down', seconds: 3.5 },
   reboot: { label: 'Restart', seconds: 5 },
   stop: { label: 'Force stop', seconds: 1 },
-  backup: { label: 'Backup', seconds: 8 },
+  backup: { label: 'Backup', seconds: 20 },
 }
 
 export const powerTask = (action: Order) => POWER_TASKS[action]
@@ -31,7 +31,7 @@ function backup(guest: Guest, startedAt: number, failed: boolean): DemoTask {
       `INFO: Starting Backup of ${guest.kind === 'vm' ? 'VM' : 'CT'} ${guest.id}`,
       ...(failed
         ? [`ERROR: Backup of ${guest.id} failed - storage 'backup' is not online`, 'INFO: Failed at the storage check']
-        : [`INFO: ${guest.kind === 'vm' ? 'VM' : 'CT'} name: ${guest.name}`, 'INFO: creating archive', `INFO: archive file size: ${size}GB`]),
+        : [`INFO: ${guest.kind === 'vm' ? 'VM' : 'CT'} name: ${guest.name}`, 'INFO: creating archive', `INFO: archive file size: ${size} GB`]),
       failed ? 'TASK ERROR: job errors' : 'TASK OK',
     ],
   }

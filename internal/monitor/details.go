@@ -19,8 +19,8 @@ const (
 	detailsRetry  = time.Minute
 	backupHistory = 35 * 24 * time.Hour
 	backupTasks   = 200
-	// A running backup is looked at more often.
-	backupWatch = 10 * time.Second
+	// A running backup is looked at in every round, so this is a little less than detailsTick.
+	backupWatch = 4 * time.Second
 	// firstLook gives Proxmox the time to begin.
 	firstLook = 3 * time.Second
 )
@@ -59,6 +59,10 @@ type backupTask struct {
 	// saving is the guest that a running task is for. It is zero for a job with several
 	// guests, because nobody follows its log that closely.
 	saving int
+	// waiting, startedAt and progress tell how far that is.
+	waiting   bool
+	startedAt float64
+	progress  *float64
 	// orderedAt is set for a backup that MagiRack has just started, until Proxmox lists it.
 	orderedAt time.Time
 }
@@ -289,7 +293,14 @@ func (m *Monitor) refreshBackups(ctx context.Context, host Host) error {
 			if err != nil {
 				return err
 			}
+			before := entry
 			entry = readBackupTask(task, lines)
+			// The log does not tell how long it waited, so the time counts from the last look.
+			if entry.waiting {
+				entry.startedAt = float64(started.Unix())
+			} else if before.startedAt > entry.startedAt {
+				entry.startedAt = before.startedAt
+			}
 		}
 		found[task.ID] = entry
 	}
@@ -331,7 +342,7 @@ func (m *Monitor) FollowBackup(node string, guest int, task string) {
 		tasks = map[string]backupTask{}
 	}
 	now := time.Now()
-	tasks[task] = backupTask{saving: guest, orderedAt: now}
+	tasks[task] = backupTask{saving: guest, startedAt: float64(now.Unix()), orderedAt: now}
 	current.details.backupTasks, current.details.backupsAt = tasks, now.Add(firstLook)
 }
 
@@ -339,19 +350,27 @@ func (m *Monitor) FollowBackup(node string, guest int, task string) {
 func (m *Monitor) Saving(guest int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.saving(guest)
+	return m.runningBackup(guest) != nil
 }
 
-// saving needs the lock to be held.
-func (m *Monitor) saving(guest int) bool {
+// runningBackup needs the lock to be held. It returns nil while no backup is made of the guest.
+func (m *Monitor) runningBackup(guest int) *RunningBackup {
+	var running *RunningBackup
+	var last BackupResult
 	for _, current := range m.nodes {
-		for _, task := range current.details.backupTasks {
+		for id, task := range current.details.backupTasks {
 			if !task.ended && task.saving == guest {
-				return true
+				running = &RunningBackup{TaskID: id, Waiting: task.waiting, StartedAt: task.startedAt, Progress: task.progress}
+			}
+			if result, found := task.results[guest]; found && result.OK && result.StartedAt > last.StartedAt {
+				last = result
 			}
 		}
 	}
-	return false
+	if running != nil {
+		running.Usual = last.Duration
+	}
+	return running
 }
 
 // backups needs the lock to be held. It returns nil until the server has told
@@ -379,7 +398,6 @@ func (m *Monitor) backups(host Host) *Backups {
 	for index, guest := range host.Guests {
 		guests[index] = GuestBackup{
 			Key: guest.Key, ID: guest.ID, Name: guest.Name, Kind: guest.Kind, Scheduled: !slices.Contains(plan.uncovered, guest.ID),
-			Running: m.saving(guest.ID),
 		}
 		if result, found := last[guest.ID]; found {
 			guests[index].Last = &result

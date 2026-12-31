@@ -47,8 +47,19 @@ export interface Guest {
   apps: App[]
   /** MagiRack itself runs in this guest. */
   self: boolean
-  /** A backup is made of it right now. */
-  saving?: boolean
+  /** Backup that is being made of it right now. */
+  backup?: RunningBackup
+}
+
+export interface RunningBackup {
+  taskId: string
+  /** Another backup on the same server has to end first. */
+  waiting: boolean
+  startedAt: number
+  /** From 0 to 1. Proxmox only tells it for virtual machines. */
+  progress: number | null
+  /** How many seconds the last complete one took. */
+  usual: number | null
 }
 
 export type PowerAction = 'start' | 'shutdown' | 'reboot' | 'stop'
@@ -1006,8 +1017,6 @@ export interface Backups {
     kind: Guest['kind']
     /** Whether a backup job covers the guest. */
     scheduled: boolean
-    /** It is saved right now, and `last` is the one before. */
-    running: boolean
     last: BackupResult | null
     lastSuccess: BackupResult | null
   }[]

@@ -2,6 +2,11 @@
 
 All notable changes to MagiRack are listed here. Versions follow [semantic versioning](https://semver.org).
 
+## 0.4.1
+
+- Proxmox Backup Server has its own entry in Settings, Add a device. It was hidden under NAS, where nobody would look for it. Servers that are already connected move there by themselves.
+- The window of a VM or LXC shows how a backup is going. Proxmox tells a percentage for a VM. For an LXC it does not, so there it is an estimate from the time of the last backup. It also says when it waits for another backup, and shows the size and the time at the end.
+
 ## 0.4.0
 
 - A second rack. When there are many devices, the rack grew taller and taller. Now some of them can stand in a second rack next to the first one. The place of each device is chosen in Settings, Appearance, next to its name.

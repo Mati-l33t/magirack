@@ -1,7 +1,7 @@
 import type { BoxId, DeviceId, DockerId, NasId, NasItem, NeighbourId, ServerId } from '../data/types'
 
 export type { BoxId, DeviceId, DockerId, NasId, ServerId }
-export const SETTINGS = ['proxmox', 'nas', 'docker', 'pfsense', 'switch', 'ups', 'websites', 'add', 'alerts', 'appearance', 'install', 'account', 'about'] as const
+export const SETTINGS = ['proxmox', 'backup-server', 'nas', 'docker', 'pfsense', 'switch', 'ups', 'websites', 'add', 'alerts', 'appearance', 'install', 'account', 'about'] as const
 export type SettingsSection = (typeof SETTINGS)[number]
 /** Saved links can still have the names from before. */
 const FORMER_SETTINGS: Record<string, SettingsSection> = { openmediavault: 'nas' }

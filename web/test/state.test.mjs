@@ -121,3 +121,25 @@ test('only a storage for backups is offered, the safest first', async () => {
     { name: 'all', backupServer: false, disks: true },
   ])
 })
+
+test('a backup server has its own part of the settings, also while it is silent', async () => {
+  const { serversOf } = await load('/src/state/servers.ts')
+  const server = (id, system, problem = null) => ({ id, system, problem })
+  const silent = { title: 'No answer', since: 0 }
+  // Old recordings do not name the system.
+  const telemetry = { nasServers: [server(0, 'OpenMediaVault'), server(1, 'Proxmox Backup Server', silent), server(2, undefined)], dockers: [server(3, 'Debian')] }
+  const ids = (section) => serversOf(section, telemetry).map(({ id }) => id)
+  assert.deepEqual([ids('nas'), ids('backup-server'), ids('docker')], [[0, 2], [1], [3]])
+})
+
+test('a backup of a container goes by the time of the last one', async () => {
+  const { progressOf } = await load('/src/state/backupProgress.ts')
+  const backup = { taskId: 'a', waiting: false, startedAt: 1000, progress: null, usual: 200 }
+  assert.deepEqual(progressOf('lxc', backup, 1050), { ratio: 0.25, estimated: true, elapsed: 50, left: 150 })
+  assert.equal(progressOf('lxc', backup, 1199).ratio, 0.95)
+  // Longer than the last one, the first one ever, or still waiting: nobody can tell.
+  for (const [entry, time] of [[backup, 1200], [{ ...backup, usual: null }, 1050], [{ ...backup, waiting: true }, 1050]]) assert.equal(progressOf('lxc', entry, time).ratio, null)
+  assert.deepEqual(progressOf('vm', { ...backup, progress: 0.42 }, 1050), { ratio: 0.42, estimated: false, elapsed: 50, left: null })
+  assert.equal(progressOf('lxc', backup, 990).elapsed, 0)
+  assert.equal(progressOf('vm', backup, 1050).ratio, null)
+})

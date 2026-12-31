@@ -1551,6 +1551,28 @@ code, .mono {
   gap: 20px;
 }
 
+.backup-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-status > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.backup-status > .problem, .backup-status > .meter-track {
+  flex-basis: 100%;
+}
+
+.backup-status > .meter-track {
+  margin-top: 6px;
+}
+
 .guest-charts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2350,6 +2372,10 @@ tbody tr[data-selected='true'] > * {
 .status[data-status='warning']::before {
   border-radius: 2px;
   background: var(--warning);
+}
+
+.status[data-status='busy']::before {
+  background: var(--series);
 }
 
 .status[data-status='unknown']::before {

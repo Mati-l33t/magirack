@@ -1,5 +1,6 @@
 import type { DiskArray, NasDisk } from '../../../data/types'
-import { BACKUP_SERVER, TRUENAS, useNas, useNasSystem } from '../../../state/nas'
+import { TRUENAS, useNas, useNasSystem } from '../../../state/nas'
+import { BACKUP_SERVER } from '../../../state/servers'
 import { bytes, count, degrees, percent } from '../../format'
 import { Meter } from '../../Meter'
 

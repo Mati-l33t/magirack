@@ -1,4 +1,4 @@
-import { DEMO_UPDATES, demoSeenDevices, sampleDemo, setDemoPower, setDemoProfile, setDemoSaving, setDemoSigns } from './demo'
+import { DEMO_UPDATES, demoSeenDevices, sampleDemo, setDemoPower, setDemoProfile, setDemoBackup, setDemoSigns } from './demo'
 import {
   addDemoTarget,
   changeDemoTarget,
@@ -95,7 +95,6 @@ function backups(id: string): Backups {
         name: guest.name,
         kind: guest.kind,
         scheduled: true,
-        running: guest.saving ?? false,
         last: results[0] ?? null,
         lastSuccess: results.find(({ ok }) => ok) ?? null,
       }
@@ -150,10 +149,10 @@ async function powerGuest(_host: string, key: string, action: PowerAction) {
 async function backupGuest(key: string) {
   const { label, seconds } = powerTask('backup')
   const task: DemoTask = { id: `${key}-${now()}`, label, startedAt: now(), duration: null, user: 'demo', status: 'running', output: ['INFO: creating archive'] }
-  const finished: DemoTask = { ...task, duration: seconds, status: 'ok', output: [...task.output, 'INFO: archive file size: 1.38GB', 'TASK OK'] }
+  const finished: DemoTask = { ...task, duration: seconds, status: 'ok', output: [...task.output, 'INFO: archive file size: 1.38 GB', 'TASK OK'] }
   const others = () => (started.get(key) ?? []).filter(({ id }) => id !== task.id)
   started.set(key, [task, ...others()])
-  setDemoSaving(key, now() + seconds)
+  setDemoBackup(key, task.id, seconds)
   void wait(seconds).then(() => started.set(key, [finished, ...others()]))
 }
 

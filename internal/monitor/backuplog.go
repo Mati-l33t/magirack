@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,18 @@ type BackupResult struct {
 	OK        bool     `json:"ok"`
 	Size      string   `json:"size"`
 	Error     string   `json:"error"`
+}
+
+// RunningBackup tells how far a backup is.
+type RunningBackup struct {
+	TaskID string `json:"taskId"`
+	// Waiting is true until another backup on the same server is done.
+	Waiting   bool    `json:"waiting"`
+	StartedAt float64 `json:"startedAt"`
+	// Progress goes from 0 to 1. It is nil when Proxmox does not tell, as for containers.
+	Progress *float64 `json:"progress"`
+	// Usual is how many seconds the last complete one took. It is nil without one.
+	Usual *float64 `json:"usual"`
 }
 
 // backupSection is the part of a backup log that belongs to one guest.
@@ -39,7 +52,9 @@ var (
 	backupFailed   = regexp.MustCompile(`^ERROR: Backup of VM (\d+) failed - (.+)`)
 	backupStarted  = regexp.MustCompile(`^INFO: Backup started at (.+)`)
 	backupFinished = regexp.MustCompile(`^INFO: (?:Backup finished|Failed) at (.+)`)
-	backupSize     = regexp.MustCompile(`^INFO: archive file size: (.+)`)
+	backupWaits    = regexp.MustCompile(`^INFO: trying to get global lock - waiting`)
+	backupProgress = regexp.MustCompile(`^INFO:\s+(\d{1,3})% \(`)
+	backupSize     = regexp.MustCompile(`^INFO: archive file size: ([\d.]+) ?(.+)`)
 )
 
 // splitBackupLog separates the guests of a backup task. The log is the only
@@ -62,7 +77,7 @@ func splitBackupLog(lines []string) []backupSection {
 		} else if match := backupFinished.FindStringSubmatch(line); match != nil {
 			current.finished, _ = time.Parse(logTime, match[1])
 		} else if match := backupSize.FindStringSubmatch(line); match != nil {
-			current.size = match[1]
+			current.size = match[1] + " " + match[2]
 		} else if backupDone.MatchString(line) {
 			current.complete, current.successful = true, true
 		} else if match := backupFailed.FindStringSubmatch(line); match != nil {
@@ -84,7 +99,8 @@ func readBackupTask(task proxmox.Task, lines []string) backupTask {
 	single := err == nil
 	if !entry.ended {
 		if single {
-			entry.saving = guest
+			entry.saving, entry.startedAt, entry.progress = guest, task.StartedAt.Value, readProgress(lines)
+			entry.waiting = len(lines) > 0 && backupWaits.MatchString(lines[len(lines)-1])
 		}
 		return entry
 	}
@@ -94,6 +110,17 @@ func readBackupTask(task proxmox.Task, lines []string) backupTask {
 		entry.results[guest] = BackupResult{TaskID: task.ID, StartedAt: task.StartedAt.Value, Duration: &duration, Error: task.Status}
 	}
 	return entry
+}
+
+// readProgress finds the newest line about how far a virtual machine is.
+func readProgress(lines []string) *float64 {
+	for _, line := range slices.Backward(lines) {
+		if match := backupProgress.FindStringSubmatch(line); match != nil {
+			done, _ := strconv.ParseFloat(match[1], 64)
+			return new(min(done/100, 1))
+		}
+	}
+	return nil
 }
 
 // backupResults converts a log to results. The log has local times without a

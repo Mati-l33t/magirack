@@ -503,7 +503,7 @@ func (m *Monitor) state(current *node) hostState {
 	for index := range host.Guests {
 		guest := &host.Guests[index]
 		guest.customize(m.profiles.get(store.GuestKey{Server: m.id, Guest: guest.ID}))
-		guest.Saving = m.saving(guest.ID)
+		guest.Backup = m.runningBackup(guest.ID)
 	}
 	host.Storages = append([]Storage{}, host.Storages...)
 	host.Disks = append([]Disk{}, known.disks...)

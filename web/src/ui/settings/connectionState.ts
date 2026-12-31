@@ -3,6 +3,7 @@ import { useApp } from '../../state/app'
 import type { IntegrationId } from '../../state/app'
 import { openSettings, SETTINGS } from '../../state/route'
 import type { SettingsSection } from '../../state/route'
+import { serversOf } from '../../state/servers'
 import { isOwner } from '../../state/session'
 import { useTelemetry } from '../../state/telemetry'
 
@@ -29,8 +30,8 @@ function connectionOf(section: SettingsSection, telemetry: Telemetry, lost: Prob
     if (telemetry.hosts.length === 0) return lost ? stateOf([lost]) : NONE
     return stateOf(telemetry.hosts.map(({ problem }) => problem))
   }
-  if (section === 'nas' || section === 'docker') {
-    const servers = section === 'nas' ? telemetry.nasServers : telemetry.dockers
+  if (section === 'backup-server' || section === 'nas' || section === 'docker') {
+    const servers = serversOf(section, telemetry)
     return servers.length === 0 ? NONE : stateOf(servers.map(({ problem }) => problem))
   }
   if (section === 'websites') {

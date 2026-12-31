@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { isDemo, source } from '../../data/source'
-import type { BoxId, NasConnection, NasKind } from '../../data/types'
+import type { BoxId, NasConnection } from '../../data/types'
 import { findNas, kindOf } from '../../state/nas'
 import { dockerDevice, nasDevice } from '../../state/route'
+import type { ServerSection } from '../../state/servers'
 import { useTelemetry } from '../../state/telemetry'
 import { useRequest } from '../../state/useRequest'
 import { Facts } from '../Facts'
@@ -19,6 +20,14 @@ const REMOVE_PROGRAM = `pkill -u magirack; pkill -u magirack-control; sleep 2
 userdel magirack; userdel magirack-control
 rm -f /usr/local/sbin/magirack-report /usr/local/sbin/magirack-control /etc/sudoers.d/magirack /etc/sudoers.d/magirack-control
 rm -rf /var/lib/magirack-report /var/lib/magirack-control`
+
+const WORDS: Record<ServerSection, { another: string; place: string; add: string; one: string }> = {
+  'backup-server': { another: 'Another backup server', place: 'Every backup server', add: 'Add a backup server', one: 'backup server' },
+  nas: { another: 'Another NAS', place: 'Every NAS', add: 'Add a NAS', one: 'NAS' },
+  docker: { another: 'Another server', place: 'Every Docker server', add: 'Add a server', one: 'Docker server' },
+}
+
+const sectionOf = ({ kind, backup }: NasConnection): ServerSection => (backup ? 'backup-server' : kind)
 
 export interface GuideProps {
   /** Prepare a server that gets the program of MagiRack. */
@@ -83,22 +92,26 @@ function Server({ server, commands, guide: Guide, single, onChange }: ServerProp
   )
 }
 
+interface AddServerProps {
+  section: ServerSection
+  commands: string
+  guide: Guide
+  onConnected: () => void
+}
+
 /** Hides the steps for one more server until they are wanted. */
-function AddServer({ kind, commands, guide: Guide, onConnected }: { kind: NasKind; commands: string; guide: Guide; onConnected: () => void }) {
+function AddServer({ section, commands, guide: Guide, onConnected }: AddServerProps) {
   const [open, setOpen] = useState(false)
-  const [title, detail, button] =
-    kind === 'nas'
-      ? ['Another NAS', 'Every NAS has its own place in the rack.', 'Add a NAS']
-      : ['Another server', 'Every Docker server has its own place in the rack.', 'Add a server']
+  const { another, place, add } = WORDS[section]
   return (
     <section className="add-server">
       <div className="setting">
         <div>
-          <h4>{title}</h4>
-          <p>{detail}</p>
+          <h4>{another}</h4>
+          <p>{place} has its own place in the rack.</p>
         </div>
         <button type="button" className="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Cancel' : button}
+          {open ? 'Cancel' : add}
         </button>
       </div>
       {open && !isDemo && (
@@ -115,12 +128,12 @@ function AddServer({ kind, commands, guide: Guide, onConnected }: { kind: NasKin
   )
 }
 
-function Removal({ kind, servers }: { kind: NasKind; servers: NasConnection[] }) {
+function Removal({ section, servers }: { section: ServerSection; servers: NasConnection[] }) {
   const trueNAS = servers.find((server) => server.trueNAS)
   const backup = servers.find((server) => server.backup)
   return (
     <details className="more">
-      <summary>Remove MagiRack from a {kind === 'nas' ? 'NAS' : 'Docker server'}</summary>
+      <summary>Remove MagiRack from a {WORDS[section].one}</summary>
       {trueNAS && (
         <p>
           In TrueNAS, disconnect first. Then delete the user <code>{trueNAS.user}</code> under Credentials, Users. Its key goes with it. If you
@@ -135,7 +148,7 @@ function Removal({ kind, servers }: { kind: NasKind; servers: NasConnection[] })
       )}
       {servers.some((server) => !server.trueNAS && !server.backup) && (
         <>
-          <p>{trueNAS || backup ? 'On other systems, disconnect' : 'Disconnect'} it first, then run these commands on the server as root.</p>
+          <p>{trueNAS ? 'On other systems, disconnect' : 'Disconnect'} it first, then run these commands on the server as root.</p>
           <Command>{REMOVE_PROGRAM}</Command>
         </>
       )}
@@ -144,20 +157,20 @@ function Removal({ kind, servers }: { kind: NasKind; servers: NasConnection[] })
 }
 
 interface NasServersProps {
-  kind: NasKind
+  section: ServerSection
   /** Says what to expect while nothing is connected. */
   lead: string
   guide: Guide
 }
 
-/** Every connected NAS or Docker server, with a way to add one more. */
-export function NasServers({ kind, lead, guide: Guide }: NasServersProps) {
+/** Every connected server of a part of the settings, with a way to add one more. */
+export function NasServers({ section, lead, guide: Guide }: NasServersProps) {
   const [version, setVersion] = useState(0)
   const { data: info, error } = useRequest(`nas ${version}`, source.nas, REFRESH_SECONDS)
   const reload = () => setVersion((count) => count + 1)
   if (!info) return <p className="empty">{error ?? 'Loading'}</p>
   const { commands } = info
-  const servers = info.servers.filter((server) => server.kind === kind)
+  const servers = info.servers.filter((server) => sectionOf(server) === section)
   if (servers.length === 0) {
     return (
       <>
@@ -171,8 +184,8 @@ export function NasServers({ kind, lead, guide: Guide }: NasServersProps) {
       {servers.map((server) => (
         <Server key={server.id} server={server} commands={commands} guide={Guide} single={servers.length === 1} onChange={reload} />
       ))}
-      <AddServer kind={kind} commands={commands} guide={Guide} onConnected={reload} />
-      <Removal kind={kind} servers={servers} />
+      <AddServer section={section} commands={commands} guide={Guide} onConnected={reload} />
+      <Removal section={section} servers={servers} />
     </>
   )
 }

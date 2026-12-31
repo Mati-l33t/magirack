@@ -8,11 +8,11 @@ import { Meter } from '../Meter'
 import { RangePicker } from '../RangePicker'
 import { TrendChart } from '../TrendChart'
 import { useTrend } from '../useTrend'
+import { BackupStatus } from './BackupStatus'
 
 const REFRESH_SECONDS = 60
 
-function lastBackup({ saving }: Guest, known: Backups['guests'][number] | undefined) {
-  if (saving) return 'Running now'
+function lastBackup(known: Backups['guests'][number] | undefined) {
   if (!known) return null
   if (!known.lastSuccess) return 'None in the last 35 days'
   const { startedAt, size } = known.lastSuccess
@@ -24,13 +24,14 @@ export function GuestOverview({ guest }: { guest: Guest }) {
   const { data: details } = useRequest(`details ${guest.key}`, () => source.guestDetails(guest.key))
   const host = useHostId()
   // A backup that has just ended is asked for at once.
-  const { data: backups } = useRequest(`backups ${host} ${guest.saving ?? false}`, () => source.backups(host), REFRESH_SECONDS)
+  const { data: backups } = useRequest(`backups ${host} ${guest.backup === undefined}`, () => source.backups(host), REFRESH_SECONDS)
   const backup = backups?.guests.find(({ key }) => key === guest.key)
   const read = (key: Exclude<keyof HistoryPoint, 'time'>) => (point: HistoryPoint) => point[key]
   const newest = details?.snapshots.reduce<number | null>((latest, { createdAt }) => Math.max(latest ?? 0, createdAt ?? 0) || null, null)
 
   return (
     <div className="guest-overview">
+      <BackupStatus guest={guest} last={backup?.last} />
       <div className="toolbar">
         <RangePicker />
         {error && <p className="problem">{error}</p>}
@@ -56,12 +57,6 @@ export function GuestOverview({ guest }: { guest: Guest }) {
           ratio={guest.diskUsed / (guest.diskTotal || 1)}
         />
       )}
-      {backup?.last && !backup.last.ok && !guest.saving && (
-        <p className="problem">
-          The last backup failed {ago(backup.last.startedAt)}
-          {backup.last.error && `: ${backup.last.error}`}
-        </p>
-      )}
       <Facts
         items={[
           ['Address', guest.address],
@@ -71,7 +66,7 @@ export function GuestOverview({ guest }: { guest: Guest }) {
           ['Disk size', guest.diskUsed === null ? bytes(guest.diskTotal) : null],
           ['Starts with the host', details && (details.startsWithHost ? 'Yes' : 'No')],
           ['Snapshots', details && `${count(details.snapshots.length)}${newest ? `, newest ${ago(newest)}` : ''}`],
-          ['Last backup', lastBackup(guest, backup)],
+          ['Last backup', lastBackup(backup)],
           ['Tags', guest.tags.join(', ')],
         ]}
       />

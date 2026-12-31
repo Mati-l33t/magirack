@@ -1,4 +1,5 @@
-import { BACKUP_SERVER, kindOf, useNas, useNasId, useNasSystem } from '../../state/nas'
+import { kindOf, useNas, useNasId, useNasSystem } from '../../state/nas'
+import { BACKUP_SERVER } from '../../state/servers'
 import { isNas } from '../../state/route'
 import { useIsOwner } from '../../state/session'
 import { moment } from '../format'

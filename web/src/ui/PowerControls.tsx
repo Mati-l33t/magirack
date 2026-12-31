@@ -4,6 +4,7 @@ import type { Guest, PowerAction } from '../data/types'
 import { backupGuest, backupTarget, useControl } from '../state/control'
 import { openSettings } from '../state/route'
 import type { SettingsSection } from '../state/route'
+import { percent } from './format'
 
 type Risky = Exclude<PowerAction, 'start'>
 
@@ -159,10 +160,12 @@ export function BackupQuestion({ guest, storage, onDone }: { guest: Guest; stora
 
 export function BackupButton({ guest, onAsk }: { guest: Guest; onAsk: () => void }) {
   const ordered = useControl((state) => state.pending[backupTarget(guest.key)]) !== undefined
-  const saving = ordered || guest.saving === true
+  const { backup } = guest
+  const saving = ordered || backup !== undefined
+  const label = backup?.progress != null ? `Backing up ${percent(backup.progress)}` : 'Backing up'
   return (
     <button type="button" className="button" disabled={saving} onClick={onAsk}>
-      {saving ? 'Backing up' : 'Back up now'}
+      {saving ? label : 'Back up now'}
     </button>
   )
 }

@@ -80,7 +80,7 @@ export function powerGuest({ key }: Guest, action: PowerAction) {
 export function backupGuest({ key }: Guest) {
   return useControl.getState().run(backupTarget(key), 'backup', async () => {
     await source.backupGuest(key)
-    await shows((telemetry) => findGuest(telemetry, key)?.saving === true, USUAL_WAIT)
+    await shows((telemetry) => findGuest(telemetry, key)?.backup !== undefined, USUAL_WAIT)
   })
 }
 
